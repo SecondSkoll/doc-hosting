@@ -124,6 +124,12 @@ def test_integration_publish_and_serve(
     assert versions["latest"]["languages"] == ["en"]
     assert versions["latest"]["commit_hash"]
 
+    # The same docs are served through the traefik-k8s per-app ingress.
+    response = httpx.get(f"{connection['ingress_url']}/docs/en/latest/", timeout=60)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "doc-hosting" in response.text
+
     # Publishes without the deployment bearer are rejected with 401.
     response = httpx.post(
         f"{base_url}/api/v1/uploads",
@@ -138,6 +144,13 @@ def test_integration_publish_and_serve(
         timeout=60,
     )
     assert response.status_code == 401
+
+
+def test_integration_ingress_serves_api(connection: dict[str, str]):
+    """The traefik-k8s per-app ingress routes requests to the API service."""
+    response = httpx.get(f"{connection['ingress_url']}/health", timeout=60)
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
 
 
 def test_integration_publish_checks_both_credentials(connection: dict[str, str]):

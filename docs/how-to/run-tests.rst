@@ -38,10 +38,14 @@ Integration tests require Linux on amd64, MicroK8s, and a Juju controller:
    uv run scripts/deploy.py setup
    uv run pytest tests/integration -v -m integration
 
-The integration test deploys MinIO, ``s3-integrator``, PostgreSQL, and the API
-charm, then checks publish and serve behavior. To reuse existing artifacts,
-set ``CHARM_FILE`` and ``APP_IMAGE`` in the environment before running it.
+The integration test deploys MinIO, ``s3-integrator``, PostgreSQL, Traefik, and
+the API charm, then checks publish and serve behavior through both the direct
+API address and ingress. MetalLB must be enabled so Traefik can publish an
+external address; ``scripts/deploy.py setup`` enables it. To reuse existing
+artifacts, set ``CHARM_FILE`` and ``APP_IMAGE`` in the environment before
+running the test.
 
-The latest local review did not run this suite or the rock/charm builds because
-the sandbox lacked usable snapd/Juju. It ran 261 unit tests successfully; one
-PostgreSQL-only concurrency test was skipped under SQLite (262 collected).
+The latest local review did not run this suite or fresh rock/charm builds
+because the sandbox lacked usable snapd/Juju and Charmcraft. It ran 268 unit
+tests successfully; one PostgreSQL-only concurrency test was skipped under
+SQLite (269 collected).

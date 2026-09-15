@@ -16,9 +16,9 @@ users ────────────────────────�
 staff ────────────────────────────────► /manage/
 ```
 
-The Juju deployment contains `doc-hosting-api`, `postgresql-k8s`, MinIO, and
-`s3-integrator`. PostgreSQL is the metadata source of truth; S3 contains only
-published files and any pre-migration `_registry/` JSON.
+The Juju deployment contains `doc-hosting-api`, `postgresql-k8s`, MinIO,
+`s3-integrator`, and `traefik-k8s`. PostgreSQL is the metadata source of truth;
+S3 contains only published files and any pre-migration `_registry/` JSON.
 
 See [Deployment design](DESIGN.md) for the detailed architecture, data flows,
 security boundaries, operational model, limitations, and provider-neutral
@@ -53,15 +53,15 @@ uv run scripts/publish.py --env-file .juju-deploy.env \
   --build-dir docs/_build/dirhtml
 ```
 
-The deploy script creates a PostgreSQL integration and writes
-`.juju-deploy.env`, including `API_URL`, `ADMIN_URL`, `API_TOKEN`,
-`PROJECT_SECRET`, and S3 settings. The file is ignored by Git but contains
-credentials: restrict access and delete it when no longer needed. The admin
-superuser is created automatically at startup with the default credentials
-`admin`/`admin`. Override them with the `admin-username` and `admin-password`
-charm options on the initial deployment, and change the password in the admin
-interface after first login. No action, SSH session, or management command is
-required.
+The deploy script creates the S3, PostgreSQL, and Traefik integrations and
+writes `.juju-deploy.env`, including `API_URL`, `INGRESS_URL`, `ADMIN_URL`,
+`API_TOKEN`, `PROJECT_SECRET`, and S3 settings. The file is ignored by Git but
+contains credentials: restrict access and delete it when no longer needed. The
+admin superuser is created automatically at startup with the default
+credentials `admin`/`admin`. Override them with the `admin-username` and
+`admin-password` charm options on the initial deployment, and change the
+password in the admin interface after first login. No action, SSH session, or
+management command is required.
 
 See [Deploy the proof of concept locally](docs/how-to/deploy-the-poc-locally.rst)
 for deployment, PostgreSQL, and admin sign-in steps.

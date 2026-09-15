@@ -28,6 +28,8 @@ Deployment services
      - S3-compatible documentation content storage.
    * - ``s3-integrator`` (``2/stable``)
      - Supplies endpoint, bucket, and credentials through the ``s3`` integration.
+   * - ``traefik-k8s`` (``latest/stable``)
+     - Publishes the API through the per-app ``ingress`` integration.
 
 Rock and charm
 --------------
@@ -35,7 +37,8 @@ Rock and charm
 ``rockcraft.yaml`` builds an amd64, bare-base FastAPI rock using Ubuntu 24.04 LTS
 as its build base. It includes ``app.py``, ``manage.py``, and ``doc_hosting/``.
 The ``doc-hosting-api`` charm uses the ``fastapi-framework`` extension and
-requires one S3 and one PostgreSQL integration.
+requires one S3 and one PostgreSQL integration. It also supports one optional
+Traefik-compatible ``ingress`` integration.
 
 Automation
 ----------

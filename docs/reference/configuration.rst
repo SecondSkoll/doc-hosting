@@ -35,6 +35,11 @@ Charm configuration and integrations
    * - ``postgresql`` integration
      - Required; limit one
      - Supplies the control-plane PostgreSQL connection.
+   * - ``ingress`` integration
+     - Optional; limit one
+     - Per-app ingress over the ``ingress`` interface (traefik-k8s); the
+       URL path prefix is stripped before the request reaches the
+       application.
 
 Application environment
 -----------------------
@@ -132,10 +137,10 @@ supplies the domain unless ``--domain`` is passed. It does not read S3
 credentials; the API returns short-lived presigned upload URLs.
 
 ``scripts/deploy.py`` writes ``.juju-deploy.env`` with ``API_URL``,
-``ADMIN_URL``, ``API_TOKEN``, ``PROJECT_SECRET``, ``S3_ENDPOINT``,
-``S3_ACCESS_KEY``, ``S3_SECRET_KEY``, ``S3_BUCKET``, and ``S3_REGION``.
-The S3 values support deployment operations and are not required by the
-publisher.
+``ADMIN_URL``, ``INGRESS_URL``, ``API_TOKEN``, ``PROJECT_SECRET``,
+``S3_ENDPOINT``, ``S3_ACCESS_KEY``, ``S3_SECRET_KEY``, ``S3_BUCKET``, and
+``S3_REGION``. The S3 values support deployment operations and are not
+required by the publisher.
 
 GitHub Actions settings
 -----------------------

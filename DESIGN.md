@@ -49,20 +49,22 @@ flowchart TB
         PG["postgresql-k8s 14/stable<br/>(control-plane database)"]
         MINIO["minio latest/edge<br/>(S3-compatible storage, port 9000)"]
         S3I["s3-integrator 2/stable<br/>(S3 endpoint, bucket, credentials)"]
+        TRAEFIK["traefik-k8s latest/stable<br/>(per-app ingress)"]
     end
 
     Publishers -- "begin / presigned PUTs / finalize" --> API
-    Readers -- "GET /{root}/... (redirects + pages)" --> API
+    Readers -- "GET /{root}/... (redirects + pages)" --> TRAEFIK
+    TRAEFIK -- "ingress (path prefix stripped)" --> API
     Staff -- "Django admin at /manage/" --> API
     API -- "SQL metadata" --> PG
     API -- "GET / PUT / copy / delete objects" --> MINIO
     S3I -- "s3 integration (S3_* environment)" --> API
 ```
 
-Readers reach the API directly in this PoC. The in-tree use-case documentation
-describes a content cache placed in front of the API as an *assumed* topology,
-not a deployed one; the application sends no cache directives and offers no
-cache-invalidation interface.
+Readers can reach the API through the deployed Traefik per-app ingress. The
+in-tree use-case documentation describes a content cache in front of the API as
+an *assumed* topology, not a deployed one; the application sends no cache
+directives and offers no cache-invalidation interface.
 
 ## Current runtime and deployment (facts)
 
@@ -71,8 +73,9 @@ cache-invalidation interface.
 - **Juju** client from the `3.6/stable` snap channel; controller
   `doc-hosting-controller` bootstrapped on MicroK8s.
 - **MicroK8s** from the `1.34-strict/stable` channel, single-node, with the
-  `hostpath-storage`, `registry`, and `dns` addons enabled; LXD is installed
-  for the artifact builders. Setup refuses an existing cluster on any other
+  `hostpath-storage`, `registry`, `dns`, and `metallb` addons enabled; LXD is
+  installed for the artifact builders. MetalLB supplies an address for
+  Traefik's load balancer. Setup refuses an existing cluster on any other
   Kubernetes minor rather than upgrading it.
 - One Juju model: `doc-hosting`.
 
@@ -84,6 +87,7 @@ cache-invalidation interface.
 | `postgresql-k8s` | `14/stable` | Control-plane PostgreSQL via the `postgresql` integration |
 | `minio` | `latest/edge` | S3-compatible content storage (port 9000) |
 | `s3-integrator` | `2/stable` | Supplies endpoint, bucket, credentials via the `s3` integration |
+| `traefik-k8s` | `latest/stable` | Publishes per-app ingress via the `ingress` integration |
 
 The `s3-integrator` charm (track 2) holds the MinIO credentials in a Juju
 secret referenced by its `credentials` config option, is pointed at the
@@ -95,7 +99,8 @@ bucket in the backend when it does not exist.
 - The charm is a **12-factor charm** built on the PAAS charm framework: the
   `fastapi-framework` charmcraft extension, with `paas_charm.fastapi.Charm`
   as its base. It requires exactly one `s3` integration and one `postgresql`
-  integration (both blocking when absent).
+  integration (both blocking when absent), and supports one optional
+  `ingress` integration.
 - The application runs as a **chiselled rock**: `rockcraft.yaml` uses a bare
   base with an Ubuntu 24.04 build base, `amd64` platform, and the
   `fastapi-framework` rockcraft extension. The rock contains the ASGI
@@ -135,10 +140,11 @@ deploy):
   registry, packs the charm.
 - **deploy** — creates the model, deploys MinIO with generated credentials,
   deploys and configures `s3-integrator` (endpoint, bucket, Juju secret),
-  deploys `postgresql-k8s`, deploys or refreshes the API charm, wires both
-  integrations, configures the publish token, waits for all four
-  applications to become active, and writes the connection details
-  (including a generated project secret) to `.juju-deploy.env`.
+  deploys `postgresql-k8s` and `traefik-k8s`, deploys or refreshes the API
+  charm, wires the S3, PostgreSQL, and ingress integrations, configures the
+  publish token, waits for all five applications and the published ingress
+  URL, and writes the connection details (including `INGRESS_URL` and a
+  generated project secret) to `.juju-deploy.env`.
 - **teardown** — destroys the model and its storage; with `--controller`
   also the controller, including recovery of a verified orphaned controller
   namespace.

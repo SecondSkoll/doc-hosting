@@ -26,17 +26,22 @@ Set up, build, and deploy
 
 ``all`` runs ``setup``, ``build``, and ``deploy``. Setup installs the required
 snaps, initializes LXD when needed, enables MicroK8s host-path storage,
-registry, and DNS, and bootstraps ``doc-hosting-controller``. If setup adds
+registry, DNS, and MetalLB, and bootstraps ``doc-hosting-controller``. MetalLB
+gives the Traefik ingress a load-balancer address; the address range defaults
+to ``10.64.140.43-10.64.140.49`` and can be overridden with the
+``DOC_HOSTING_METALLB_POOL`` environment variable. If setup adds
 your account to ``snap_microk8s``, log out and in, then rerun it.
 
 An existing MicroK8s installation must already use Kubernetes 1.34. Setup does
 not upgrade it. The deployment creates the ``doc-hosting`` model and deploys
-MinIO, ``s3-integrator`` track 2, ``postgresql-k8s`` track 14, and
-``doc-hosting-api``. It integrates both S3 and PostgreSQL and waits for all four
+MinIO, ``s3-integrator`` track 2, ``postgresql-k8s`` track 14,
+``traefik-k8s``, and ``doc-hosting-api``. It integrates S3, PostgreSQL, and
+Traefik (per-app ingress for ``doc-hosting-api``) and waits for all five
 applications.
 
 The generated ``.juju-deploy.env`` contains credentials and endpoints,
-including ``PROJECT_SECRET`` and ``ADMIN_URL``. Restrict access to it.
+including ``PROJECT_SECRET``, ``ADMIN_URL``, and ``INGRESS_URL`` (the URL
+Traefik publishes for the API). Restrict access to it.
 
 Sign in to the admin console
 ----------------------------
@@ -81,12 +86,14 @@ Terminate TLS at the ingress. Open the generated ``ADMIN_URL`` and sign in.
 Reach and verify the services
 -----------------------------
 
-Read ``API_URL`` from the generated file and set it in your shell without
-executing the file as shell code. Then check health:
+Read ``API_URL`` and ``INGRESS_URL`` from the generated file and set them in
+your shell without executing the file as shell code. Then check health through
+both the in-cluster API address and Traefik:
 
 .. code-block:: bash
 
    uv run curl "$API_URL/health"
+   uv run curl "$INGRESS_URL/health"
 
 The response is ``{"status":"ok"}``. Direct upload requires both the API and
 the S3 endpoint embedded in its presigned URLs to be reachable from the
@@ -112,6 +119,7 @@ host in the API's presigned URLs:
    uv run scripts/publish.py --env-file .juju-deploy.env \
      --build-dir docs/_build/dirhtml
    uv run curl "$API_URL/docs/en/latest/"
+   uv run curl "$INGRESS_URL/docs/en/latest/"
    uv run curl "$API_URL/api/v1/versions?root_path=docs"
 
 The first publication claims ``docs`` using the generated project secret. See

@@ -4,16 +4,24 @@
 Subcommands (``all`` runs setup -> build -> deploy):
 
 * ``setup``:  install the required snaps (juju, microk8s, lxd, rockcraft,
-  charmcraft), enable the microk8s addons (hostpath-storage, registry, dns)
-  and bootstrap a Juju controller on microk8s. Idempotent.
+  charmcraft), enable the microk8s addons (hostpath-storage, registry,
+  dns, metallb) and bootstrap a Juju controller on microk8s. Idempotent.
 * ``build``:  export the Python requirements, pack the FastAPI rock, push it
   to the microk8s local registry and pack the charm.
 * ``deploy``: create the ``doc-hosting`` model, deploy MinIO (S3 storage
-  backend) and the s3-integrator charm (which provides the ``s3`` interface
-  to the doc-hosting-api charm, configured with the MinIO endpoint and
-  credentials), deploy the doc-hosting-api charm, integrate everything,
+  backend) and the s3-integrator charm (which provides the ``s3``
+  interface to the doc-hosting-api charm, configured with the MinIO
+  endpoint and credentials), deploy PostgreSQL (postgresql-k8s, providing
+  the ``postgresql`` interface for the control-plane database), deploy
+  Traefik (traefik-k8s, providing the ``ingress`` interface for per-app
+  ingress), deploy the doc-hosting-api charm, integrate everything,
   configure the publish token, wait for the applications to become active
-  and write the connection details to ``.juju-deploy.env``.
+  and write the connection details (including the docs project's generated
+  shared secret, the admin console URL and the Traefik ingress URL) to
+  ``.juju-deploy.env``. The admin superuser is
+  created automatically by the application at startup, from the
+  ``admin-username``/``admin-password`` charm config options (defaults
+  documented in the charm configuration reference).
 * ``teardown``: destroy the model (add ``--controller`` to also destroy the
   Juju controller).
 
@@ -49,6 +57,11 @@ MINIO = "minio"
 MINIO_CHANNEL = "latest/edge"
 S3_INTEGRATOR = "s3-integrator"
 S3_INTEGRATOR_CHANNEL = "2/stable"
+POSTGRESQL = "postgresql-k8s"
+POSTGRESQL_CHANNEL = "14/stable"
+TRAEFIK = "traefik-k8s"
+TRAEFIK_CHANNEL = "latest/stable"
+METALLB_POOL = os.environ.get("DOC_HOSTING_METALLB_POOL", "10.64.140.43-10.64.140.49")
 BUCKET = "doc-hosting"
 MINIO_PORT = 9000
 IMAGE_REPOSITORY = "localhost:32000/doc-hosting-api"
@@ -57,6 +70,7 @@ APP_IMAGE = f"{IMAGE_REPOSITORY}:{IMAGE_TAG}"
 ENV_FILE = REPO_ROOT / ".juju-deploy.env"
 WAIT_TIMEOUT = 900  # seconds
 WAIT_INTERVAL = 10  # seconds
+INGRESS_WAIT_TIMEOUT = 300  # seconds; active status does not guarantee a published URL
 MICROK8S_READY_TIMEOUT = "300s"
 MICROK8S_CHANNEL = "1.34-strict/stable"
 MICROK8S_MINOR = "34"
@@ -364,6 +378,7 @@ def setup_microk8s() -> None:
     run(["sudo", "microk8s", "enable", "hostpath-storage"], interactive=True)
     run(["sudo", "microk8s", "enable", "registry"], interactive=True)
     run(["sudo", "microk8s", "enable", "dns"], interactive=True)
+    run(["sudo", "microk8s", "enable", f"metallb:{METALLB_POOL}"], interactive=True)
     run(
         [
             "microk8s",
@@ -597,6 +612,41 @@ def app_names() -> set[str]:
     return set(status.get("applications", {}).keys())
 
 
+def deploy_or_refresh_app(apps: set[str]) -> None:
+    """Deploy the API, or refresh an existing application to the latest build."""
+    charm = find_newest("doc-hosting-api_*.charm", REPO_ROOT / "charm")
+    if APP not in apps:
+        run(
+            [
+                "juju",
+                "deploy",
+                "-m",
+                MODEL,
+                str(charm),
+                APP,
+                "--resource",
+                f"app-image={APP_IMAGE}",
+            ]
+        )
+        return
+
+    # `build` pushes a replacement image to APP_IMAGE. Explicitly refresh the
+    # resource so rerunning `all` does not leave the unit on an older image.
+    run(
+        [
+            "juju",
+            "refresh",
+            "-m",
+            MODEL,
+            APP,
+            "--path",
+            str(charm),
+            "--resource",
+            f"app-image={APP_IMAGE}",
+        ]
+    )
+
+
 def juju_status() -> dict[str, Any]:
     return run_json(["juju", "status", "--format=json", "-m", MODEL])
 
@@ -637,6 +687,27 @@ def publish_token() -> str:
                 if token:
                     return token
     return secrets.token_urlsafe(24)
+
+
+def env_file_value(name: str) -> str | None:
+    """Return a value recorded in the env file, if any."""
+    if not ENV_FILE.exists():
+        return None
+    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"{name}="):
+            value = line.partition("=")[2].strip()
+            if value:
+                return value
+    return None
+
+
+def project_secret() -> str:
+    """Return the docs project's shared secret, generating one on first use.
+
+    The secret is claimed by the first authenticated publication of the
+    ``docs`` root path and must be presented by every later publication.
+    """
+    return env_file_value("PROJECT_SECRET") or secrets.token_urlsafe(24)
 
 
 def wait_for_apps(apps: list[str]) -> None:
@@ -696,6 +767,55 @@ def relation_s3_data() -> dict[str, str]:
                 if isinstance(value, str):
                     data.setdefault(key, value)
     return data
+
+
+def relation_ingress_url() -> str | None:
+    """Return the ingress URL traefik-k8s published, or None if not yet published."""
+    unit = f"{TRAEFIK}/0"
+    result = subprocess.run(
+        ["juju", "show-unit", unit, "--format=json", "-m", MODEL],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise DeployError(
+            f"could not read the ingress relation data of {unit}: "
+            f"{result.stderr or result.stdout}"
+        )
+    info = json.loads(result.stdout).get(unit, {})
+    for relation in info.get("relation-info", []):
+        if relation.get("endpoint") != "ingress":
+            continue
+        raw = (relation.get("application-data") or {}).get("ingress")
+        if not raw:
+            continue
+        try:
+            url = json.loads(raw).get("url")
+        except json.JSONDecodeError as exc:
+            raise DeployError(
+                f"could not parse the ingress URL published by {unit}: {raw!r}"
+            ) from exc
+        if url:
+            return str(url)
+    return None
+
+
+def wait_for_ingress_url() -> str:
+    """Poll the ingress relation until traefik-k8s publishes the URL (or fail loudly)."""
+    deadline = time.monotonic() + INGRESS_WAIT_TIMEOUT
+    while time.monotonic() < deadline:
+        url = relation_ingress_url()
+        if url:
+            print(f"ingress URL available: {url}")
+            return url
+        print(f"waiting for the ingress URL from {TRAEFIK}/0 ...")
+        time.sleep(WAIT_INTERVAL)
+    raise DeployError(
+        f"timed out after {INGRESS_WAIT_TIMEOUT}s waiting for the ingress URL "
+        f"from {TRAEFIK}/0; traefik-k8s may still be provisioning its "
+        "load-balancer address"
+    )
 
 
 def host_reachable_endpoint(endpoint: str, minio_address: str) -> str:
@@ -759,6 +879,38 @@ def ensure_integrated() -> None:
         return
     raise DeployError(
         f"could not integrate {APP}:s3 with {S3_INTEGRATOR}:s3-credentials: "
+        f"{result.stderr or result.stdout}"
+    )
+
+
+def ensure_postgres_integrated() -> None:
+    """Integrate doc-hosting-api:postgresql with postgresql-k8s, tolerating existing relations."""
+    result = run(
+        ["juju", "integrate", "-m", MODEL, f"{APP}:postgresql", f"{POSTGRESQL}:database"],
+        check=False,
+        capture_output=True,
+    )
+    output = (result.stdout + result.stderr).lower()
+    if result.returncode == 0 or "already" in output:
+        return
+    raise DeployError(
+        f"could not integrate {APP}:postgresql with {POSTGRESQL}:database: "
+        f"{result.stderr or result.stdout}"
+    )
+
+
+def ensure_traefik_integrated() -> None:
+    """Integrate doc-hosting-api:ingress with traefik-k8s, tolerating existing relations."""
+    result = run(
+        ["juju", "integrate", "-m", MODEL, f"{APP}:ingress", f"{TRAEFIK}:ingress"],
+        check=False,
+        capture_output=True,
+    )
+    output = (result.stdout + result.stderr).lower()
+    if result.returncode == 0 or "already" in output:
+        return
+    raise DeployError(
+        f"could not integrate {APP}:ingress with {TRAEFIK}:ingress: "
         f"{result.stderr or result.stdout}"
     )
 
@@ -848,34 +1000,52 @@ def deploy() -> None:
     else:
         print(f"{S3_INTEGRATOR}: already deployed")
 
-    if APP not in apps:
-        charm = find_newest("doc-hosting-api_*.charm", REPO_ROOT / "charm")
+    if POSTGRESQL not in apps:
         run(
             [
                 "juju",
                 "deploy",
                 "-m",
                 MODEL,
-                str(charm),
-                APP,
-                "--resource",
-                f"app-image={APP_IMAGE}",
+                POSTGRESQL,
+                "--channel",
+                POSTGRESQL_CHANNEL,
             ]
         )
     else:
-        print(f"{APP}: already deployed")
+        print(f"{POSTGRESQL}: already deployed")
+
+    if TRAEFIK not in apps:
+        run(
+            [
+                "juju",
+                "deploy",
+                "-m",
+                MODEL,
+                TRAEFIK,
+                "--channel",
+                TRAEFIK_CHANNEL,
+            ]
+        )
+    else:
+        print(f"{TRAEFIK}: already deployed")
+
+    deploy_or_refresh_app(apps)
 
     ensure_integrated()
+    ensure_postgres_integrated()
+    ensure_traefik_integrated()
 
     token = publish_token()
     run(["juju", "config", "-m", MODEL, APP, f"publish-token={token}"])
 
-    wait_for_apps([MINIO, S3_INTEGRATOR, APP])
+    wait_for_apps([MINIO, S3_INTEGRATOR, POSTGRESQL, TRAEFIK, APP])
 
     status = juju_status()
     api_address = app_address(status, APP)
     minio_address = app_address(status, MINIO)
     api_url = f"http://{api_address}:8080"
+    ingress_url = wait_for_ingress_url()
 
     relation_data = relation_s3_data()
     bucket = relation_data.get("bucket") or BUCKET
@@ -887,11 +1057,16 @@ def deploy() -> None:
     relation_secret_key = relation_data.get("secret-key") or secret_key
     bucket = ensure_bucket(endpoint, relation_access_key, relation_secret_key, bucket)
 
+    secret = project_secret()
+    admin_url = f"{api_url}/manage/"
     ENV_FILE.write_text(
         "\n".join(
             [
                 f"API_URL={api_url}",
                 f"API_TOKEN={token}",
+                f"PROJECT_SECRET={secret}",
+                f"ADMIN_URL={admin_url}",
+                f"INGRESS_URL={ingress_url}",
                 f"S3_ENDPOINT={endpoint}",
                 f"S3_ACCESS_KEY={relation_access_key}",
                 f"S3_SECRET_KEY={relation_secret_key}",
@@ -912,6 +1087,19 @@ def deploy() -> None:
         "--build-dir docs/_build/dirhtml"
     )
     print(f"  curl {api_url}/docs/en/latest/")
+    print(f"  curl {ingress_url}/health")
+    print(f"  curl {ingress_url}/docs/en/latest/  (through the traefik-k8s ingress)")
+    print(f"  admin console: {admin_url}")
+    print("    sign in with the admin-username/admin-password charm config")
+    print("    (default credentials: admin / admin)")
+    print("    change the password via the admin interface after first login")
+    print(
+        "\nThe PROJECT_SECRET recorded in the env file is the shared secret for "
+        "the docs project; later publications of the same root path must present "
+        "it, and nested root paths (e.g. 'docs/guides') may be claimed with it. "
+        "API_TOKEN is the deployment-wide publish token sent as the bearer "
+        "header; PROJECT_SECRET is only ever sent inside the request body."
+    )
     print(
         "\nIf the ClusterIP addresses above are not reachable from your machine, "
         f"use port forwarding instead, e.g.:\n"

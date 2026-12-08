@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 
 import pytest
@@ -263,3 +264,215 @@ def test_teardown_recovers_unregistered_controller_only_when_explicit(monkeypatc
 
     deploy.teardown(True)
     assert deleted == [True]
+
+
+def test_project_secret_is_reused_from_env_file(monkeypatch, tmp_path):
+    env_file = tmp_path / ".juju-deploy.env"
+    monkeypatch.setattr(deploy, "ENV_FILE", env_file)
+    env_file.write_text("PROJECT_SECRET=stored-secret\n", encoding="utf-8")
+
+    assert deploy.project_secret() == "stored-secret"
+
+
+def test_project_secret_is_generated_and_stable(monkeypatch, tmp_path):
+    env_file = tmp_path / ".juju-deploy.env"
+    monkeypatch.setattr(deploy, "ENV_FILE", env_file)
+
+    first = deploy.project_secret()
+    assert first
+    env_file.write_text(f"PROJECT_SECRET={first}\n", encoding="utf-8")
+    assert deploy.project_secret() == first
+
+
+def test_deploy_or_refresh_app_deploys_new_application(monkeypatch, tmp_path):
+    charm = tmp_path / "doc-hosting-api.charm"
+    charm.touch()
+    monkeypatch.setattr(deploy, "find_newest", lambda pattern, cwd: charm)
+    commands = []
+    monkeypatch.setattr(deploy, "run", lambda command, **kwargs: commands.append(command))
+
+    deploy.deploy_or_refresh_app(set())
+
+    assert commands == [
+        [
+            "juju",
+            "deploy",
+            "-m",
+            deploy.MODEL,
+            str(charm),
+            deploy.APP,
+            "--resource",
+            f"app-image={deploy.APP_IMAGE}",
+        ]
+    ]
+
+
+def test_deploy_or_refresh_app_updates_existing_resource(monkeypatch, tmp_path):
+    charm = tmp_path / "doc-hosting-api.charm"
+    charm.touch()
+    monkeypatch.setattr(deploy, "find_newest", lambda pattern, cwd: charm)
+    commands = []
+    monkeypatch.setattr(deploy, "run", lambda command, **kwargs: commands.append(command))
+
+    deploy.deploy_or_refresh_app({deploy.APP})
+
+    assert commands == [
+        [
+            "juju",
+            "refresh",
+            "-m",
+            deploy.MODEL,
+            deploy.APP,
+            "--path",
+            str(charm),
+            "--resource",
+            f"app-image={deploy.APP_IMAGE}",
+        ]
+    ]
+
+
+def test_ensure_traefik_integrated_integrates_ingress(monkeypatch):
+    commands = []
+    monkeypatch.setattr(
+        deploy,
+        "run",
+        lambda command, **kwargs: commands.append(command) or completed(),
+    )
+
+    deploy.ensure_traefik_integrated()
+
+    assert commands == [
+        [
+            "juju",
+            "integrate",
+            "-m",
+            deploy.MODEL,
+            f"{deploy.APP}:ingress",
+            f"{deploy.TRAEFIK}:ingress",
+        ]
+    ]
+
+
+def test_ensure_traefik_integrated_tolerates_existing_relation(monkeypatch):
+    monkeypatch.setattr(
+        deploy,
+        "run",
+        lambda command, **kwargs: completed(
+            1, stderr="ERROR relation doc-hosting-api:ingress traefik-k8s:ingress already exists"
+        ),
+    )
+
+    deploy.ensure_traefik_integrated()
+
+
+def test_ensure_traefik_integrated_raises_on_failure(monkeypatch):
+    monkeypatch.setattr(
+        deploy,
+        "run",
+        lambda command, **kwargs: completed(1, stderr="ERROR endpoint not found"),
+    )
+
+    with pytest.raises(deploy.DeployError, match="traefik-k8s:ingress"):
+        deploy.ensure_traefik_integrated()
+
+
+def test_relation_ingress_url_parses_published_url(monkeypatch):
+    unit = f"{deploy.TRAEFIK}/0"
+    payload = {
+        unit: {
+            "relation-info": [
+                {
+                    "relation-id": 2,
+                    "endpoint": "metrics-endpoint",
+                    "related-endpoint": "metrics-endpoint",
+                    "application-data": {},
+                },
+                {
+                    "relation-id": 3,
+                    "endpoint": "ingress",
+                    "related-endpoint": "ingress",
+                    "application-data": {
+                        "ingress": json.dumps(
+                            {"url": "http://10.64.140.43/doc-hosting.doc-hosting-api"}
+                        )
+                    },
+                },
+            ]
+        }
+    }
+    monkeypatch.setattr(
+        deploy.subprocess,
+        "run",
+        lambda *args, **kwargs: completed(stdout=json.dumps(payload)),
+    )
+
+    assert (
+        deploy.relation_ingress_url()
+        == "http://10.64.140.43/doc-hosting.doc-hosting-api"
+    )
+
+
+def test_relation_ingress_url_returns_none_when_no_url_published(monkeypatch):
+    unit = f"{deploy.TRAEFIK}/0"
+    payload = {unit: {"relation-info": []}}
+    monkeypatch.setattr(
+        deploy.subprocess,
+        "run",
+        lambda *args, **kwargs: completed(stdout=json.dumps(payload)),
+    )
+
+    assert deploy.relation_ingress_url() is None
+
+
+def test_wait_for_ingress_url_retries_until_published(monkeypatch):
+    unit = f"{deploy.TRAEFIK}/0"
+    empty = json.dumps({unit: {"relation-info": []}})
+    published = json.dumps(
+        {
+            unit: {
+                "relation-info": [
+                    {
+                        "relation-id": 3,
+                        "endpoint": "ingress",
+                        "related-endpoint": "ingress",
+                        "application-data": {
+                            "ingress": json.dumps(
+                                {"url": "http://10.64.140.43/doc-hosting.doc-hosting-api"}
+                            )
+                        },
+                    }
+                ]
+            }
+        }
+    )
+    outputs = iter([empty, published])
+    sleeps = []
+    monkeypatch.setattr(
+        deploy.subprocess,
+        "run",
+        lambda *args, **kwargs: completed(stdout=next(outputs)),
+    )
+    monkeypatch.setattr(deploy.time, "sleep", lambda seconds: sleeps.append(seconds))
+
+    assert (
+        deploy.wait_for_ingress_url()
+        == "http://10.64.140.43/doc-hosting.doc-hosting-api"
+    )
+    # The first poll found no URL, so exactly one WAIT_INTERVAL pause happened.
+    assert sleeps == [deploy.WAIT_INTERVAL]
+
+
+def test_wait_for_ingress_url_times_out(monkeypatch):
+    unit = f"{deploy.TRAEFIK}/0"
+    payload = {unit: {"relation-info": []}}
+    monkeypatch.setattr(
+        deploy.subprocess,
+        "run",
+        lambda *args, **kwargs: completed(stdout=json.dumps(payload)),
+    )
+    clock = iter([0.0, 100.0, 200.0, 300.0])
+    monkeypatch.setattr(deploy.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(deploy.time, "sleep", lambda seconds: None)
+
+    with pytest.raises(deploy.DeployError, match="timed out"):
+        deploy.wait_for_ingress_url()

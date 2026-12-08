@@ -1,59 +1,223 @@
 HTTP API
 ========
 
+The OpenAPI schema, Swagger UI, and ReDoc endpoints are disabled.
+
 ``GET /health``
 ---------------
 
-Returns HTTP 200 and ``{"status":"ok"}``. It does not require S3
-configuration.
+Returns HTTP 200 and ``{"status":"ok"}``. It does not require S3 settings.
 
-``POST /api/v1/publish``
+Direct-upload authentication
+----------------------------
+
+Both direct-upload endpoints require these independent credentials:
+
+* ``Authorization: Bearer <token>`` must match ``APP_PUBLISH_TOKEN``.
+* ``project_secret`` in the JSON body must be non-empty and match the project
+  secret after the root is claimed.
+
+The bearer token is a deployment-wide gate. The project secret establishes
+root ownership; only its salted hash is stored. The begin endpoint enforces
+the `Root paths and ownership`_ rules and the project's disabled-dimension
+rules before creating a session.
+
+``POST /api/v1/uploads``
 ------------------------
 
-Registers a build and returns HTTP 201. Send ``Authorization: Bearer <token>``
-and a JSON body with required string fields ``commit_hash``, ``version``,
-``language``, ``domain``, and ``root_path``.
+Begins the direct-upload flow and returns HTTP 201. The request body
+contains:
 
-``root_path``, ``language``, and ``version`` must each be one URL-safe segment:
-the first character is alphanumeric and remaining characters are alphanumeric,
-dot, underscore, or hyphen. ``.`` and ``..`` are rejected.
+.. code-block:: json
 
-The response contains ``root_path``, ``domain``, ``language``, ``version``,
-``commit_hash``, and an ISO 8601 UTC ``registered_at`` timestamp. Registering
-the same language and version replaces its previous entry; registering any
-build updates the root path's domain.
+   {
+     "commit_hash": "abc123",
+     "version": "latest",
+     "language": "en",
+     "domain": "docs.example.com",
+     "root_path": "docs",
+     "project_secret": "project-secret",
+     "manifest": [
+       {
+         "path": "index.html",
+         "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+         "size": 1234
+       }
+     ]
+   }
 
-Authentication and configuration responses are:
+``commit_hash``, ``version``, ``language``, ``domain``, ``root_path``,
+``project_secret``, and ``manifest`` are required. The manifest must be a
+non-empty list. Each entry requires:
 
-* 401 with ``WWW-Authenticate: Bearer`` for a missing or malformed header.
-* 403 for a mismatched token.
-* 503 when the token or required S3 configuration is absent.
-* 422 for an invalid body or unsafe slug.
+* ``path``: a unique, non-empty relative path. Absolute paths, backslashes,
+  control characters, empty segments, ``.`` segments, and ``..`` segments are
+  rejected.
+* ``sha256``: exactly 64 lowercase hexadecimal characters.
+* ``size``: a non-negative JSON integer; booleans and strings are rejected.
+
+The API normalizes and sorts the manifest, authorizes or claims the project
+root, creates a pending upload session, and returns:
+
+.. code-block:: json
+
+   {
+     "upload_id": 42,
+     "root_path": "docs",
+     "key_prefix": "docs/en/latest",
+     "expires_at": "2026-09-08T12:15:00+00:00",
+     "url_ttl": 900,
+     "uploads": [
+       {
+         "path": "index.html",
+         "url": "https://storage.example/...",
+         "headers": {
+           "x-amz-checksum-sha256": "base64-encoded-digest"
+         }
+       }
+     ]
+   }
+
+There is one SigV4 presigned PUT URL for each manifest path. Each URL is bound
+to that exact object key, expiry, and checksum header. The uploader must PUT
+the file bytes to ``url`` with every returned ``headers`` entry unchanged.
+Presigned URLs are temporary credentials and should not be logged or shared.
+The URLs and a pending upload session expire after ``url_ttl`` seconds.
+
+Root paths and ownership
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A URL-safe segment begins with an alphanumeric character and then contains
+only alphanumeric characters, dots, underscores, or hyphens. ``.`` and ``..``
+are invalid. Root paths are trimmed, lowercased, stripped of leading/trailing
+slashes, and have repeated slashes collapsed. Their first segment cannot be
+``api``, ``manage``, ``health``, or ``_registry``.
+
+Ownership uses segment boundaries. For example, ``project-1`` does not own
+``project-10``. The first fully authenticated upload claims an unclaimed
+root. A new nested root such as ``project-1/guides`` requires a secret
+matching an existing ancestor. A new parent that would shadow an existing
+descendant is rejected. If legacy import created an unclaimed project, its
+first fully authenticated upload adopts the supplied secret.
+
+``POST /api/v1/uploads/{upload_id}/finalize``
+------------------------------------------------
+
+Finalizes a direct upload. The request repeats the exact manifest supplied to
+the begin endpoint:
+
+.. code-block:: json
+
+   {
+     "project_secret": "project-secret",
+     "manifest": [
+       {
+         "path": "index.html",
+         "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+         "size": 1234
+       }
+     ]
+   }
+
+The API re-authenticates the project, rejects an expired session or changed
+manifest, rechecks the project's current language/version dimensions, and
+verifies that every object exists with the declared size and SHA-256. It then
+atomically upserts the publication, marks the session completed, and records
+audit events. A repeat publication for the same project, language, and
+version replaces the existing publication row and appends another audit
+event. A verification failure leaves the session pending and does not
+register a publication; it can be retried until expiry.
+
+First completion returns HTTP 201 with:
+
+.. code-block:: json
+
+   {
+     "upload_id": 42,
+     "root_path": "docs",
+     "domain": "docs.example.com",
+     "language": "en",
+     "version": "latest",
+     "commit_hash": "abc123",
+     "registered_at": "2026-09-08T12:01:00+00:00",
+     "replay": false
+   }
+
+Replaying a completed session with the same manifest returns HTTP 200 and
+``replay: true`` without registering or auditing it again. A different
+manifest returns 409.
+
+Direct-upload errors
+--------------------
+
+* 401, with ``WWW-Authenticate: Bearer``: missing or malformed authorization.
+* 403: wrong bearer token, wrong project secret, or an unauthorized nested
+  root claim.
+* 404: unknown ``upload_id`` on finalize.
+* 409: root-ownership or dimension conflict; or, on finalize, expiry, manifest
+  drift, differing replay, missing object, size mismatch, or checksum mismatch.
+* 422: invalid request fields, paths, checksums, sizes, or an empty manifest or
+  project secret.
+* 503: the publish token or required server-side S3 settings are unavailable.
 
 ``GET /api/v1/versions``
 ------------------------
 
-Requires the ``root_path`` query parameter and accepts an optional ``language``
-filter. It returns HTTP 200 with ``root_path``, ``domain``, and ``versions``.
-Each version contains ``version``, a sorted ``languages`` list, and the commit
-hash from the latest registered matching build. It returns 404 for an unknown
-root path and 422 for an unsafe root path or missing required parameter.
+The public endpoint requires ``root_path`` and accepts optional ``language``.
+It returns normalized ``root_path``, ``domain``, ``versions``, and ``layout``.
+Each version entry contains ``version``, sorted ``languages``, and the commit
+hash of the latest matching publication encountered. ``layout`` contains:
 
-Documentation serving
----------------------
+.. code-block:: json
 
-``GET /{root_path}/{language}/{version}`` returns a 307 redirect to the same
-path with a trailing slash.
+   {
+     "language_enabled": true,
+     "version_enabled": true,
+     "language_label": "",
+     "version_label": ""
+   }
 
-``GET /{root_path}/{language}/{version}/{doc_path}`` retrieves an S3 object.
-A trailing slash resolves only to ``index.html``. A path without a trailing
-slash first checks the exact object and then ``<path>/index.html``. The response
-content type is inferred from the candidate filename, defaulting to
-``application/octet-stream``. Missing objects and path traversal segments
-return 404. For content requests, root path, language, and version must be safe
-slugs. The trailing-slash redirect itself does not perform slug validation.
+It returns 404 for an unknown root and 422 for an invalid or missing root.
 
-Swagger UI, ReDoc, and the OpenAPI schema endpoints are disabled.
+Redirect and content serving
+----------------------------
 
-See :doc:`storage-layout` for object keys and
-:doc:`../how-to/publish-documentation` to publish a build.
+Requests first resolve enabled redirects, then use the longest matching
+registered root and that project's active layout.
+
+* Exact redirects match one normalized path only.
+* Prefix redirects match on segment boundaries, preserve the remaining suffix,
+  and use the longest matching prefix; exact matches take priority.
+* Redirect chains resolve to the final target and return 301. A loop or chain
+  beyond 10 hops returns 508.
+* Redirects are same-site absolute paths. External and protocol-relative
+  targets are unsupported.
+
+The four content layouts are:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Language
+     - Version
+     - URL and S3 key prefix
+   * - enabled
+     - enabled
+     - ``/{root}/{language}/{version}/``
+   * - enabled
+     - disabled
+     - ``/{root}/{language}/``
+   * - disabled
+     - enabled
+     - ``/{root}/{version}/``
+   * - disabled
+     - disabled
+     - ``/{root}/``
+
+A layout root without its trailing slash returns 307. A trailing slash loads
+``index.html``. Other paths try the exact object and then ``<path>/index.html``.
+Missing, incomplete-layout, unclaimed, and traversal paths return 404 without
+exposing an internal S3 key.
+
+See :doc:`storage-layout` for persistence and
+:doc:`../how-to/publish-documentation` for the publishing procedure.

@@ -9,10 +9,36 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    name: Build artifacts
+    uses: canonical/charm-ci/.github/workflows/build-artifacts.yml@0eef5b8cbef3ee74907850f790cab64bcf0499e5  # v1.0.0
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    with:
+      pre-build-rock-script: >-
+        uv export --frozen --no-dev --no-hashes --no-emit-project
+        --format requirements.txt --output-file requirements.txt
+
   unit:
     name: Unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgresql:
+        image: postgres:16
+        env:
+          POSTGRES_USER: doc-hosting
+          POSTGRES_PASSWORD: doc-hosting
+          POSTGRES_DB: doc_hosting_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U doc-hosting"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -26,4 +52,6 @@ jobs:
         run: uv sync --dev
 
       - name: Run unit tests
+        env:
+          POSTGRESQL_DB_CONNECT_STRING: postgresql://doc-hosting:doc-hosting@localhost:5432/doc_hosting_test
         run: uv run pytest tests/unit -v

@@ -1,7 +1,11 @@
 # Leave a blank line at the end of this file to support concatenation
 API
+accDescr
+accTitle
 ASGI
 boto3
+boolean
+booleans
 Charmcraft
 dirhtml
 doc-hosting
@@ -9,6 +13,7 @@ FastAPI
 GitHub
 Juju
 jmespath
+lowercased
 Makefile
 MicroK8s
 MinIO
@@ -18,13 +23,23 @@ OpenAPI
 pa11y
 PoC
 prepended
+presign
+presigned
 pymarkdownlnt
 ReDoc
 Rockcraft
 S3
 s3-integrator
 Sphinx
+sequenceDiagram
+subtree
 usr-merge
 uv
 Vale
 env
+retryable
+Truthy
+untrusted
+upsert
+upserts
+uploader

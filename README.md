@@ -57,7 +57,9 @@ The deploy script creates the S3, PostgreSQL, and Traefik integrations and
 writes `.juju-deploy.env`, including `API_URL`, `INGRESS_URL`, `ADMIN_URL`,
 `API_TOKEN`, `PROJECT_SECRET`, and S3 settings. The file is ignored by Git but
 contains credentials: restrict access and delete it when no longer needed. The
-admin superuser is created automatically at startup with the default
+read-only `scripts/recover_deploy_env.py` can reconstruct the file if deployment
+timed out after configuring the applications; see the local deployment guide.
+The admin superuser is created automatically at startup with the default
 credentials `admin`/`admin`. Override them with the `admin-username` and
 `admin-password` charm options on the initial deployment, and change the
 password in the admin interface after first login. No action, SSH session, or

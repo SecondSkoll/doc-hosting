@@ -43,6 +43,26 @@ The generated ``.juju-deploy.env`` contains credentials and endpoints,
 including ``PROJECT_SECRET``, ``ADMIN_URL``, and ``INGRESS_URL`` (the URL
 Traefik publishes for the API). Restrict access to it.
 
+If deployment timed out waiting for Traefik's URL, recover the file from the
+already deployed model **on the deployment host**, without re-running deploy
+or changing its publish token. If ``docs`` has never been published, run::
+
+   uv run scripts/recover_deploy_env.py --allow-missing-ingress --new-project-secret
+
+If ``docs`` was previously published, its shared secret is not recoverable
+from Juju: restore the original from a secure backup instead::
+
+   uv run scripts/recover_deploy_env.py --allow-missing-ingress \
+     --project-secret-file /path/to/saved-project-secret
+
+The secret file should contain just the original secret. The recovery script
+does not verify or create the S3 bucket, and an empty ``INGRESS_URL`` means
+Traefik has not yet published one. After fixing ingress, refresh the file with
+``uv run scripts/recover_deploy_env.py --overwrite``. The script refuses to
+overwrite an existing file without that flag and writes it with mode 0600.
+Keep the file and the recovered credentials private. Verify storage
+reachability and bucket existence before publishing.
+
 Sign in to the admin console
 ----------------------------
 

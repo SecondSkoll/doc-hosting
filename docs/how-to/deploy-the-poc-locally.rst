@@ -63,34 +63,8 @@ overwrite an existing file without that flag and writes it with mode 0600.
 Keep the file and the recovered credentials private. Verify storage
 reachability and bucket existence before publishing.
 
-Sign in to the admin console
-----------------------------
-
-The superuser is created automatically when the application starts, from the
-charm's ``admin-username`` and ``admin-password`` options. Their defaults are
-``admin``/``admin``, so the generated ``ADMIN_URL`` is usable immediately
-after deployment. No action, SSH session, or management command is required.
-
-The deployment helper uses the defaults. If you deploy the charm directly
-instead, pass different initial credentials to the initial ``juju deploy`` so
-they are present before the application starts:
-
-.. code-block:: bash
-
-   uv run juju deploy -m doc-hosting \
-     ./charm/doc-hosting-api_amd64.charm doc-hosting-api \
-     --resource app-image=localhost:32000/doc-hosting-api:0.1 \
-     --config admin-username=ops \
-     --config admin-password=initial-password
-
-The password is a plain charm configuration value visible to authorized Juju
-operators. Do not use a long-lived password as the initial value.
-
-Creation happens once: later changes to these options never reset an existing
-account, so do not use ``juju config`` to rotate its password. A password
-changed in the admin interface survives restarts and redeploys. Change the
-default password after the first login via
-**/manage/ → Users → admin → change password**.
+Allow access to the admin URL
+-----------------------------
 
 Before exposing the admin through an ingress, configure the public host and
 HTTPS origin:
@@ -101,7 +75,8 @@ HTTPS origin:
      allowed-hosts=docs.example.com \
      csrf-trusted-origins=https://docs.example.com
 
-Terminate TLS at the ingress. Open the generated ``ADMIN_URL`` and sign in.
+For the POC deployed locally, use the IP address of the unit. You can then
+open the generated ``ADMIN_URL`` and sign in.
 
 Reach and verify the services
 -----------------------------
@@ -126,7 +101,7 @@ useful for health and management checks, but changing the publisher's
 
    microk8s kubectl -n doc-hosting port-forward svc/minio 9000:9000
 
-Keep this commands running in another terminal while you publish.
+Keep this command running in another terminal while you publish.
 
 Publish and verify
 ------------------

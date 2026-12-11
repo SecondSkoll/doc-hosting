@@ -1,12 +1,24 @@
-# Plan 26 — Legacy-registry importer stack removal (GD-1)
+# Plan 39 — Legacy-registry importer stack removal
 
 ## Status
 
 Proposed — not implemented.
 
+**Plan type:** Engineering (removal). **Lineage:** formerly plan 26
+(renumbered and amended in the updated-requirements replan; the
+claim-invariant states collapse to two — pre-08 and post-08 — with the old
+group/window references re-pointed to
+[06](06-project-registration-and-approval-flow.md)/[08](08-minimal-publish-credential-cutover.md)).
+
 ## Traceability
 
-GD-1 (legacy-registry importer stack removal), GD-3.
+**Requirements (updated):** no updated-requirement row (directive-only work
+— GD-1 from the binding user clarification; labeled as such per the set's
+artifact-inventory convention).
+
+**Legacy IDs:** GD-1 (legacy-registry importer stack removal), GD-3 —
+historical cross-reference only (the old assessment basis is a deleted
+working-tree file; state at git `133a78f`).
 
 ## Background & evidence
 
@@ -14,10 +26,10 @@ User clarification (binding, exact):
 
 > "This project is not currently deployed. Disregard all legacy systems, and delete them where you can."
 
-The legacy audit (live greps this session, at `postgres-django` @ `133a78f`)
-classifies the entire registry-import stack as **verified obsolete**: the
-service is not deployed, no imported projects exist, and the only consumers
-of the stack are the stack itself, its tests, and documentation references.
+The legacy audit (live greps at `postgres-django` @ `133a78f`) classifies the
+entire registry-import stack as **verified obsolete**: the service is not
+deployed, no imported projects exist, and the only consumers of the stack
+are the stack itself, its tests, and documentation references.
 
 **Scope inventory (verified):**
 
@@ -46,9 +58,11 @@ of the stack are the stack itself, its tests, and documentation references.
 
 **Explicitly out of scope:** vendored charm libraries
 (`charm/lib/charms/*/v0/smtp.py`, `data_interfaces.py` — third-party code);
-untracked `sessions.txt`/`web/`; and all *current* features — path moves,
+the working tree's `sessions.txt` (tracked at HEAD; externally deleted
+  in the working tree — the deletion preserved per the scope contract)
+  and untracked `web/`; and all *current* features — path moves,
 layout changes, redirects, and their state machines are **not legacy** (see
-[19](19-path-move-preservation-and-ingress-validation.md)).
+[30](30-path-move-preservation-charter-and-multi-domain-ingress-runbook.md)).
 
 ## Decision gates
 
@@ -59,22 +73,19 @@ None.
 Delete the verified-obsolete legacy-registry importer stack in one bounded
 removal task, after its verification gate passes, leaving the claim path
 consistent with **whichever claim/credential model applies at execution
-time** — before [04](04-claim-authorization-and-approved-paths.md):
-fresh-claim only (the deployment bearer token plus a new project secret);
-after 04: dashboard claims only (nested claims staff-only per D1's
-exception), a publish to an unclaimed root fails
-([D1](decisions/D1-approved-paths.md)), and **all publishing is held
-fail-closed** until [05](05-project-modification-authorization.md)'s
-cutover (04's interim publish hold — a publish to **any** root fails in
-this interval — **the deployment window** of the
-[README](README.md) rollout contract; existing content serves
-unchanged); after
-[05](05-project-modification-authorization.md)'s credential cutover: no
-`project_secret` machinery exists at all (the adoption branch and
-`secret_adopted` plumbing are already gone with it — the corresponding
-inventory rows drop as **already removed**, recorded). This plan changes no
-claim rules of its own in any ordering — zero dangling references, and a
-green test suite.
+time** — the two states are:
+
+- **Pre-[08](08-minimal-publish-credential-cutover.md):** the legacy claim
+  route (claim-by-first-publish under the legacy credential pair) is the
+  current verified behavior; [06](06-project-registration-and-approval-flow.md)'s
+  approval machinery exists but is **inert** (no enforcement).
+- **Post-08:** no `project_secret` machinery exists at all (the adoption
+  branch and `secret_adopted` plumbing are already gone with the cutover —
+  the corresponding inventory rows drop as **already removed**, recorded);
+  CI never creates roots; a publish to an unclaimed/unapproved root fails.
+
+This plan changes no claim rules of its own in either ordering — zero
+dangling references, and a green test suite.
 
 ## Scope
 
@@ -82,7 +93,7 @@ green test suite.
    the storage helpers/constants/import, the docstring/comment/doc-reference
    updates — the last are edits, the rest deletions). Inventory rows naming
    the *secret machinery itself* (`set_secret` call sites) are removed by
-   [05](05-project-modification-authorization.md)'s cutover when it lands
+   [08](08-minimal-publish-credential-cutover.md)'s cutover when it lands
    first; this plan removes whichever remain at execution time, recorded
    state-dependently.
 2. `_resolve_project_for_publication` post-removal: the `else` branch
@@ -90,11 +101,19 @@ green test suite.
    `secret_adopted` plumbing dies with it (inventory row above: return
    contract `:128,145,158`, caller `:351`, audit payload `:373` — simplified
    in the same change); a project row without a claimed secret can then only
-   result from the (also-removed) import path, so finalize's defensive branch
-   at `services.py:515–520` (unreachable through the API, per its own
-   comment at `:516`) is re-reviewed in the same change and either kept as
-   defense-in-depth or removed with justification — decision recorded at
-   execution. (If 05's cutover landed first, both are already gone —
+   result from the (also-removed) import path **or from
+   [06](06-project-registration-and-approval-flow.md)'s approval flow —
+   whose rows are created unadoptable and rejected by the legacy
+   authentication paths (plan 06's guard; the guard's check remains in
+   place until [08](08-minimal-publish-credential-cutover.md)'s cutover
+   removes those paths wholesale, so removing the adoption branch here never
+   opens the approved rows to adoption or claim)**, so finalize's defensive
+   branch at `services.py:515–520` (unreachable through the API for
+   legacy-path rows, per its own comment at `:516`) is re-reviewed in the
+   same change and either kept as defense-in-depth or removed with
+   justification — decision recorded at execution, accounting for both
+   secret-less row classes (import-path rows before their removal;
+   06-created unadoptable rows while the guard is live). (If 08's cutover landed first, both are already gone —
    recorded, not re-removed.)
 3. Documentation edits preserve the non-legacy content around what they
    remove (mirroring the reviewer watchpoint on `storage-layout.rst`): the
@@ -113,11 +132,12 @@ green test suite.
 
 ## Non-goals
 
-- Removing RTD configuration — [27](27-readthedocs-deconfiguration.md).
+- Removing RTD configuration — [40](40-readthedocs-deconfiguration.md).
 - Any change to claim authorization rules beyond deleting the adoption branch
-  (claim *policy* is [04](04-claim-authorization-and-approved-paths.md)'s,
-  aligned with [D1](decisions/D1-approved-paths.md) — DECIDED; the
-  credential *cutover* is [05](05-project-modification-authorization.md)'s).
+  (claim *policy* is [06](06-project-registration-and-approval-flow.md)'s
+  machinery + [08](08-minimal-publish-credential-cutover.md)'s enforcement,
+  aligned with [D1](decisions/D1-approved-paths.md) as amended — DECIDED; the
+  credential *cutover* is 08's).
 - Touching vendored charm libraries or untracked files.
 - Any data operations: nothing was ever imported (there is no `_registry/`
   content in any real bucket), so no bucket or database cleanup exists.
@@ -157,27 +177,27 @@ full test suite; (5) attach evidence.
 
 ## Dependencies & coordination
 
-- Hard dependencies: none.
-- Coordination (soft): [04](04-claim-authorization-and-approved-paths.md) and
-  [05](05-project-modification-authorization.md) share the claim/services
-  region — land in either order and rebase the other, keeping **the claim
-  invariant that applies at each state's landing** (state-dependent: today an
-  unclaimed-root claim requires the deployment bearer token plus a new
-  project secret; once [04](04-claim-authorization-and-approved-paths.md)'s
-  D1 dashboard-claim model lands, claims originate only in the dashboard and
-  a publish to an unclaimed root fails; once
-  [05](05-project-modification-authorization.md)'s cutover lands, no
-  `project_secret` machinery exists at all). Ordering note:
-  [05](05-project-modification-authorization.md) hard-depends on
-  [04](04-claim-authorization-and-approved-paths.md) (the secret-machinery
-  removal is only safe once CI never creates roots); the legacy
-  secret-adoption branch (`services.py:149–157`) is removed by whichever of
-  this plan and 05 lands first, the other rebases — after 04 it is already
-  unreachable through the API (the publish path never claims).
-  [D1](decisions/D1-approved-paths.md) (DECIDED — not implemented): the
-  `_registry` reserved-segment disposition is **decided** there (retained as
-  defense-in-depth, D1(d)) — this plan changes nothing about the reservation
-  and blocks on nothing.
+- **Prerequisites (hard dependencies):** none.
+- Ordering note: this plan has no prerequisites (placed by theme where soft
+  coordinations are satisfiable); its verification is grep/suite based and
+  never publishes. Its claim-invariant states reference
+  [06](06-project-registration-and-approval-flow.md)'s inert machinery and
+  [08](08-minimal-publish-credential-cutover.md)'s cutover exactly as above
+  — state-dependent, recorded at execution. No coupled-landing mechanism of any kind exists (the [README](README.md) ordering
+  contract).
+- Coordination (soft): [06](06-project-registration-and-approval-flow.md)
+  and [08](08-minimal-publish-credential-cutover.md) share the
+  claim/services region — land in either order and rebase the other,
+  keeping **the claim invariant that applies at each state's landing**
+  (pre-08: the legacy claim route is the current verified behavior; post-08:
+  no `project_secret` machinery exists at all). Ordering note: 08's
+  cutover removes the secret machinery outright; the legacy secret-adoption
+  branch (`services.py:149–157`) is removed by whichever of this plan and
+  08 lands first, the other rebases.
+  [D1](decisions/D1-approved-paths.md) (DECIDED — not implemented, amended):
+  the `_registry` reserved-segment disposition is **decided** there
+  (retained as defense-in-depth, D1(d)) — this plan changes nothing about
+  the reservation and blocks on nothing.
 
 ## Affected components
 
@@ -206,17 +226,13 @@ data implications of any kind.
 
 ## Security considerations
 
-- **The removal must not weaken the claim path:** after the adoption branch is
-  removed, an unclaimed-root claim still requires the deployment bearer token
-  plus a new project secret (fresh-claim only — `_claim_root` at
-  [`services.py:202–241`](../doc_hosting/registry/services.py) is untouched).
-  Per [D1](decisions/D1-approved-paths.md)'s decided model, this fresh-claim
-  requirement is itself superseded when
-  [04](04-claim-authorization-and-approved-paths.md)'s dashboard-claim model
-  lands (CI then never creates roots), and per
-  [05](05-project-modification-authorization.md)'s cutover the secret
-  machinery disappears entirely; the invariant at each state is preserved
-  either way.
+- **The removal must not weaken the claim path:** the claim-invariant states
+  are exactly the two recorded in the Goal — **pre-08:** the legacy claim
+  route (bearer + new project secret at the first publish) is the current
+  verified behavior, untouched by this plan; **post-08:** no `project_secret`
+  machinery exists anywhere in the claim path (08's cutover removed it, and
+  this plan's adoption-branch removal is subsumed there). The invariant at
+  each state is preserved either way.
 - The storage-legacy removal deletes read-only bucket helpers; no serving,
   presigning, or verification path changes.
 - The removed adoption branch handles the supplied project secret; removal
@@ -232,38 +248,25 @@ their guards.
 
 ## Testing plan
 
-**Rollout execution: before-group or after-group — this plan's landing and
-its full-suite check run only before the group or after
-[05](05-project-modification-authorization.md)'s cutover, never inside the
-deployment window** (no full-suite run is possible there — see
-[04](04-claim-authorization-and-approved-paths.md)'s window test scope and
-the [README](README.md) rollout contract). Its verification is grep/suite
-based and never publishes. The three states below are **descriptive** of
-what the claim/credential guard does in each state — the middle (window)
-state describes the hold's behavior; it is **not** a claim that this plan
-lands there or that the full suite runs there.
+**Ordering note:** this plan's landing and its full-suite check run at any
+permissible point in the sequence — its verification is grep/suite based and
+never publishes. The two claim-invariant states are **descriptive** of what
+the claim/credential machinery does in each state; the recorded run states
+which applied. No coupled-landing mechanism of any kind exists
+(the [README](README.md) ordering contract).
 
 - The verification gate's greps (before and after).
 - Full suite green after removal, including `tests/unit/test_storage.py`
   minus the two legacy assertions and the claim/upload tests — **asserting
   whichever claim/credential model applies at execution time**
-  (state-dependent, same as the Goal/Acceptance): **before**
-  [04](04-claim-authorization-and-approved-paths.md): fresh-claim behavior
-  (bearer + new project secret; a claimed project with an unset secret no
-  longer exists as a reachable state); **after** 04 (pre-05 — **descriptive
-  of the guard's window behavior; not a landing or full-suite state for
-  this plan**): dashboard-only
-  claims (nested claims staff-only per D1's exception), a publish to an
-  unclaimed root fails, no legacy-secret adoption path exists, **and every
-  begin/finalize is held fail-closed** (04's interim publish hold — a
-  publish to any root is intentionally disabled, never valid, in this
-  interval); **after**
-  [05](05-project-modification-authorization.md)'s
-  cutover: no `project_secret` machinery exists anywhere in the claim path.
-  Finalize's defensive branch decision from Scope item 2 is asserted either
-  way.
-- `uv run pytest` (and CI) green — **run before the group or after 05's
-  cutover, never inside the deployment window**.
+  (state-dependent, same as the Goal/Acceptance): **pre-08**, the legacy
+  claim route is current verified behavior (a claimed project with an
+  unset secret no longer exists as a reachable state for **legacy-path
+  rows** once the adoption branch is removed; 06-created unadoptable rows
+  remain rejected by the guard until 08's cutover — recorded); **post-08**, no `project_secret` machinery exists
+  anywhere in the claim path. Finalize's defensive branch decision from
+  Scope item 2 is asserted either way.
+- `uv run pytest` (and CI) green.
 
 ## Acceptance criteria
 
@@ -275,7 +278,7 @@ lands there or that the full suite runs there.
       `secret_adopted` plumbing (`services.py:128,145,158,351,373`); the
       `storage-layout.rst` `:100` cross-reference survives (page still links
       `http-api` and `management`). Items already removed by
-      [05](05-project-modification-authorization.md)'s cutover (if it landed
+      [08](08-minimal-publish-credential-cutover.md)'s cutover (if it landed
       first) are recorded as such, not re-removed.
 - [ ] `DESIGN.md`'s four legacy passages (`:184–186`, `:264–266`,
       `:292–297`, `:326–327`) are removed, while the `:187` reserved-segment
@@ -289,24 +292,14 @@ lands there or that the full suite runs there.
       (case-aware, `registry`-context, scope including `README.md`, `DESIGN.md`,
       and `docs/how-to/`, excluding retained assessment reports and `plans/`
       as specified above) finds no importer/legacy-helper/adoption references.
-- [ ] The claim-path invariant matches the execution order — **before**
-      [04](04-claim-authorization-and-approved-paths.md): an unclaimed-root
-      claim still requires the deployment bearer token and sets a new project
-      secret; **after** 04 (pre-05): a publish to an unclaimed root fails,
-      claims exist only via the dashboard (nested claims staff-only per D1's
-      exception) ([D1](decisions/D1-approved-paths.md)), and **all
-      publishing is intentionally disabled** by 04's interim hold (no publish
-      is valid in this interval); **after**
-      [05](05-project-modification-authorization.md)'s cutover: no
-      `project_secret` machinery exists — and in **every** ordering no
-      secret-adoption path remains and this plan changes no claim rules of
-      its own. (Mirrored in 04's acceptance.)
+- [ ] The claim-path invariant matches the execution state — **pre-08**: the
+      legacy claim route still works exactly as the current verified
+      behavior; **post-08**: no `project_secret` machinery exists — and in
+      **every** ordering no secret-adoption path remains and this plan
+      changes no claim rules of its own. (Mirrored in 08's acceptance.)
 - [ ] `Any` remains imported and used in `storage.py`; `json` and the
       registry constants are gone.
-- [ ] `uv run pytest` green after removal — **run before the group or after
-      [05](05-project-modification-authorization.md)'s cutover, never
-      inside the deployment window** (no full-suite pass is claimed in the
-      window; its guard behavior there is descriptive only).
+- [ ] `uv run pytest` green after removal.
 
 ## Validation evidence to attach on execution
 

@@ -4,19 +4,30 @@
 
 Proposed — not implemented.
 
+**Plan type:** Engineering. **Lineage:** kept plan 02 (amended in the
+updated-requirements replan; no renumbering).
+
 ## Traceability
 
-RK-2, PB-3 (consistency half), RC-4, GD-3. Restates the contract v4 verbatim;
-canonical owner is [01](01-serving-publication-gating-and-version-enablement.md).
+**Requirements (updated):** CORE-FUNC-4 (the atomic visibility flip on
+update), CORE-REL-1, CORE-REL-2; supports CORE-FUNC-1 (the serving path
+all served content flows through), CORE-FUNC-2 (the switch a stack-built
+set updates through), CORE-PERF-2/3 (the pointer-flip and availability
+sub-intervals of the owner-approved bounds).
+
+**Legacy IDs:** RK-2, PB-3 (consistency half), RC-4, GD-3 — historical
+cross-reference only (the old assessment basis is a deleted working-tree
+file; state at git `133a78f`). Restates the contract v4 verbatim; canonical
+owner is [01](01-serving-publication-gating-and-version-enablement.md).
 
 ## Background & evidence
 
 - RK-2: "Finalize is not a live-content switch. It atomically updates database
   metadata after verification, but files are uploaded to the live prefix
   first. Interrupted replacement builds can expose mixed content."
-- The earlier **local** experiment documented in
-  [`HA_PRODUCTION_ASSESSMENT.md:33–38`](../HA_PRODUCTION_ASSESSMENT.md) recorded
-  the sequence `before-new-upload: 200 old` → `during-incomplete-upload: 200 new`
+- The earlier **local** experiment recorded as `HA_PRODUCTION_ASSESSMENT.md:33–38`
+  (deleted working-tree file; state at git `133a78f`, re-anchored per A19)
+  recorded the sequence `before-new-upload: 200 old` → `during-incomplete-upload: 200 new`
   → `incomplete-finalize: 409` → `after-failed-finalize: 200 new`; this plan
   cites that documented risk and does not re-run it. The current read/write
   paths remain consistent with it: uploads write directly to URL-shaped live
@@ -32,9 +43,10 @@ canonical owner is [01](01-serving-publication-gating-and-version-enablement.md)
 
 None. (The latency *measurement* policy is
 [D5](decisions/D5-rapid-serving-latency-target.md)'s — DECIDED — not
-implemented: measure-and-report, no numeric target — and the benchmark is
-[25](25-latency-benchmark.md)'s; this plan needs neither to make the switch
-atomic.)
+implemented: the 15-minute owner-approved interval and its measurement-first
+companion policy — and the benchmark is
+[36](36-build-ready-to-publicly-served-benchmark.md)'s; this plan needs
+neither to make the switch atomic.)
 
 ## Goal & bounded outcome
 
@@ -44,7 +56,7 @@ served-object membership and flips the live pointer so that readers see either
 the entire previous build or the entire new build — never a mixture. A
 failed or interrupted finalize leaves the previous pointer, membership, and
 served content byte-identical. This closes RK-2 and the consistency half of
-PB-3; the measurement half moves to D5/25.
+PB-3; the measurement half moves to D5/36.
 
 **Publication-to-Served-Object Contract (v4 — restated verbatim from
 [01](01-serving-publication-gating-and-version-enablement.md), which owns it):**
@@ -67,15 +79,15 @@ PB-3; the measurement half moves to D5/25.
    walk and trigger its stray-rejection 409
    ([`services.py:1068–1130`](../doc_hosting/registry/services.py) — every
     key under `{root}/` is listed and must be assignable to a publication),
-    blocking layout changes, and (b) be copied wholesale by
-    `run_root_migration`'s prefix copy (`:1833–1837`). Staged bytes must never
-    be visible to either walk. Per-session vs. per-build staging layout is an
-    engineering option. **This plan owns the staging namespace layout —
-    including the partition contract that carries the opaque publication
-    keys [08](08-versioning-schema-and-ordering.md) allocates for unsafe
-    source names** (08 hard-depends on this plan and integrates into this
-    layout — **one prefix scheme, never two conflicting ones** — equally
-    never publicly servable).
+     blocking layout changes, and (b) be copied wholesale by
+     `run_root_migration`'s prefix copy (`:1833–1837`). Staged bytes must never
+     be visible to either walk. Per-session vs. per-build staging layout is an
+     engineering option. **This plan owns the staging namespace layout —
+     including the partition contract that carries the opaque publication
+     keys [04](04-versioning-schema-and-ordering.md) allocates for unsafe
+     source names** (04 hard-depends on this plan and integrates into this
+     layout — **one prefix scheme, never two conflicting ones** — equally
+     never publicly servable).
 2. **Atomic switch at `finalize_upload`**
    ([`services.py:477–574`](../doc_hosting/registry/services.py)): one
    transaction records the new membership and flips the pointer the catch-all
@@ -95,7 +107,7 @@ PB-3; the measurement half moves to D5/25.
    pointer-resolved key space — **scoped changes to `_layout_change_mapping`
    (`:1068–1130`) and `run_root_migration`/`run_layout_change` key walks are
    part of this plan's implementation scope**, coordinated with
-   [19](19-path-move-preservation-and-ingress-validation.md)'s charter (which
+   [30](30-path-move-preservation-charter-and-multi-domain-ingress-runbook.md)'s charter (which
    records the post-02 move semantics when this plan's option review lands).
 4. **Interaction with 01's machinery:** enable/disable and move-membership
    checks operate on the *pointer-resolved* publication keys only; staged
@@ -120,18 +132,22 @@ PB-3; the measurement half moves to D5/25.
      live/published content (which lives behind the pointer, outside staging),
      and it is never an automatic deletion of live data (greenfield baseline).
      The exact mechanism is an engineering option settled at review; the
-     confinement and audit requirements are not optional.
+     confinement and audit requirements are not optional. **Coordination:**
+     the guarded cleanup also skips the retained rollback targets that
+     [19](19-build-level-rollback-primitive.md) later keeps under its bounded
+     retention policy (19's landing amends this plan's guarded cleanup to
+     that extent — confinement and audit requirements unchanged).
 
 ## Non-goals
 
 - The membership/eligibility semantics themselves ([01](01-serving-publication-gating-and-version-enablement.md) owns them).
-- Measuring latency or setting a target ([D5](decisions/D5-rapid-serving-latency-target.md), [25](25-latency-benchmark.md)).
+- Measuring latency or setting a target ([D5](decisions/D5-rapid-serving-latency-target.md), [36](36-build-ready-to-publicly-served-benchmark.md)).
 - No historical migration or grandfathering of pre-existing live-prefix keys —
   the pointer model is introduced on fresh state (see below).
 - CDN/cache design beyond keeping the switch cache-correct.
 - The opaque internal identity for unsafe source names itself —
-  [08](08-versioning-schema-and-ordering.md) owns that allocation; this plan
-  owns the staging **layout** it partitions (a single prefix scheme — 08
+  [04](04-versioning-schema-and-ordering.md) owns that allocation; this plan
+  owns the staging **layout** it partitions (a single prefix scheme — 04
   integrates by hard dependency; the identity's keys are carried unchanged).
 
 ## Proposed approach
@@ -147,24 +163,30 @@ additionally flips the pointer. Move flows (`run_root_migration:1769–1906`,
 `run_layout_change:1280–1377`) keep their copy/switch/delete shape, but their
 key walks are updated per Scope item 3 to the pointer-resolved space; the
 membership remapping (landed via 01) keeps member-only mappings valid across
-the switch, and 19's charter records the updated move semantics.
+the switch, and 30's charter records the updated move semantics.
 
 ## Dependencies & coordination
 
-- Hard dependencies: [01](01-serving-publication-gating-and-version-enablement.md) — the switch flips the membership record 01 introduces; there is no membership to switch without it.
-- Rollout note: this plan is a **legitimate joint prerequisite of the
-  `{04, 05}` release group** (the chain `01 → 02 → 08 → 12` completes
-  before the group, via the semantic edges — see the [README](README.md)
-  rollout contract).
-- Coordination (soft): [19](19-path-move-preservation-and-ingress-validation.md)
+- **Prerequisites (hard dependencies):** 01 — the switch flips the membership record 01 introduces.
+- Ordering note: prerequisite 01 completes first; this plan's
+  publish-exercising landing tests are **state-aware
+  pre/post-[08](08-minimal-publish-credential-cutover.md)** (before plan 08
+  the legacy pair, after it the cutover pair), and the recorded run states
+  which applied. No coupled-landing mechanism of any kind exists
+  (the [README](README.md) ordering contract).
+- Coordination (soft): [30](30-path-move-preservation-charter-and-multi-domain-ingress-runbook.md)
   (its charter gains the post-02 pointer-model move semantics as part of this
   plan's option review — the charter owns the invariant, this plan supplies
-  the semantics), [25](25-latency-benchmark.md) recommends but does not
-  require this plan (a benchmark may run against 01's model alone and re-run
-  after this lands), [08](08-versioning-schema-and-ordering.md) (**hard-depends
-  on this plan**: its opaque publication keys integrate into this plan's
-  staging namespace layout — one prefix scheme, never two conflicting ones,
-  never publicly servable in either plan).
+  the semantics), [36](36-build-ready-to-publicly-served-benchmark.md)
+  always runs on this plan's landed pointer model (via 16's chain — the
+  in-force benchmark environment; no other variant exists at 36's
+  execution),
+  [04](04-versioning-schema-and-ordering.md) (**hard-depends on this plan**:
+  its opaque publication keys integrate into this plan's staging namespace
+  layout — one prefix scheme, never two conflicting ones, never publicly
+  servable in either plan), [19](19-build-level-rollback-primitive.md) (its
+  retained-build pointer extension consumes this plan's pointer model and
+  amends the staging cleanup confinement — recorded there).
 
 ## Affected components
 
@@ -213,27 +235,31 @@ leave mixed reader state; rollback restores the previous pointer trivially.
 and the finalize-transaction shape are not authorization guards — reverting
 them restores the documented RK-2 *consistency* risk but crosses no
 authorization boundary — so a plain revert + reset is the safe path here,
-unlike the guard-owning plans (01/04/05/12/13). The revert must keep
+unlike the guard-owning plans (01/05/07/08/14). The revert must keep
 [01](01-serving-publication-gating-and-version-enablement.md)'s serving gate
 intact (01's own rollback rule governs it).
 
 ## Testing plan
 
-**Rollout execution: group prerequisite (completes before the deployment
-window).** Every test here is an **integration
-exercise against the actual service** while publishing works under the
-current credential — never inside the `{04, 05}` deployment window (the
-[README](README.md) rollout contract). Fixture-created state (e.g.
-01's enabled-publication fixture) is **stage-fixture setup**, distinct from
-the integration behavior asserted — the two are labeled per test below.
-Owner of post-group revalidation: none.
+**Ordering note (state-aware):** every test here is an **integration
+exercise against the actual service** under whichever credential model is
+live at execution — before [08](08-minimal-publish-credential-cutover.md) the
+legacy pair, after it the cutover pair; the recorded run states which
+applied. Fixture-created state (e.g. 01's enabled-publication fixture) is
+**stage-fixture setup**, distinct from the integration behavior asserted —
+the two are labeled per test below. No coupled-landing mechanism of any kind exists (the [README](README.md) ordering contract).
 
 - Unit: upload files to the staged prefix mid-session and assert none is
   reachable through the catch-all; assert the prior build still serves.
 - Unit: interrupted/failed finalize (object missing, manifest drift, expiry —
   the existing 409 paths at `services.py:521–540`) leaves the previous
   pointer, membership, and served content byte-identical (compare fetched
-  bytes before/after).
+  bytes before/after). **and appends a durable
+  finalize-failure event written outside the rolled-back transaction**
+  (the transaction's rollback does not erase it — adversarial finding 8:
+  this plan owns the finalize-failure event that
+  [21](21-maintainer-failure-notifications.md) consumes; the durability
+  assertion is this plan's own acceptance, the notification is 21's).
 - Unit (**already-enabled replacement — the atomic-switch case; integration
   against the actual service, using 01's fixture state as stage setup**): for a
   version that already exists and is **enabled** (fixture state from
@@ -246,7 +272,7 @@ Owner of post-group revalidation: none.
   **creates** a version (D2 rule 1: it starts disabled) records the
   publication and its membership but **serves nothing until explicit
   enablement** (or an approved-stream successor per
-  [15](15-superseded-version-auto-disable.md) — out of scope here): stored,
+  [16](16-superseded-version-auto-disable.md) — out of scope here): stored,
   not servable, immediately after finalize.
 - Unit: enable/disable behaves identically before and after a switch
   (01's flag applies to the publication, not to a prefix).
@@ -272,6 +298,12 @@ Owner of post-group revalidation: none.
       in a session's lifetime.
 - [ ] A failed or interrupted finalize leaves the previously served build
       byte-identical (pointer, membership, and content unchanged).
+- [ ] **The finalize-failure durable event is recorded** (cause + session
+      identity + project; no secrets in the payload) and **survives the
+      rollback** (written outside the rolled-back transaction, never
+      erased by it) — this plan's producer output for
+      [21](21-maintainer-failure-notifications.md), which owns the
+      notification assertions (forward pointer).
 - [ ] **Enabled-existing replacement:** after a successful finalize **of a
       replacement for an already-enabled version** (01 fixture state), the
       new build is fully visible and the old build's keys no longer serve.
@@ -296,7 +328,9 @@ Owner of post-group revalidation: none.
 CI run link including the new atomicity/failure, machinery-compatibility, and
 cleanup tests; the review decisions recording the chosen pointer
 representation, the staging location (outside all project roots), and the
-guarded cleanup mechanism; the updated 19 charter entry for post-02 move
-semantics; a recorded sequence replicating the four-step HA assessment
-scenario (`HA_PRODUCTION_ASSESSMENT.md:33–38`) showing old → new only after
-successful finalize.
+guarded cleanup mechanism; the updated 30 charter entry for post-02 move
+semantics; a recorded sequence replicating the four-step scenario of the
+earlier local experiment (`HA_PRODUCTION_ASSESSMENT.md:33–38` — deleted
+working-tree file; the recorded sequence is either produced from the
+git-shown copy at `133a78f` or a fresh recorded run, per A19) showing old →
+new only after successful finalize.

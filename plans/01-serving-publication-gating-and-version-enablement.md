@@ -4,9 +4,21 @@
 
 Proposed — not implemented.
 
+**Plan type:** Engineering. **Lineage:** kept plan 01 (amended in the
+updated-requirements replan; no renumbering).
+
 ## Traceability
 
-SV-1 (serving caveat), SC-2, RK-1, RC-2, GD-3. Owner of the canonical
+**Requirements (updated):** CORE-FUNC-1 (serving half — the serving gate),
+CORE-CONF-5, CORE-REL-1, CORE-REL-2; supports CORE-FUNC-2/4/6,
+CORE-CONF-13a (the version-level disable its redirect case builds on),
+CORE-PERF-3 (the timed enablement step), CORE-REL-4 (the version-level
+toggle capability the admin-forced sequence composes), HV-CONF-3a1 (the
+pin protection joining its toggle).
+
+**Legacy IDs:** SV-1 (serving caveat), SC-2, RK-1, RC-2, GD-3 — historical
+cross-reference only (the old assessment basis is a deleted working-tree
+file; state at git `133a78f`). Owner of the canonical
 Publication-to-Served-Object Contract (v4), restated verbatim by
 [02](02-atomic-publication-content-switch.md).
 
@@ -40,7 +52,7 @@ It consumes decided lifecycle policy where noted: [D2](decisions/D2-versioning-s
 rule 1 (new versions start **disabled**) sets the flag's default, and
 [D3](decisions/D3-latest-stable-definition.md)'s pin protection joins the
 toggle once marker storage exists (via
-[06](06-default-version-and-root-redirect.md)) — both consumed, not
+[09](09-default-version-marker-redirects-and-root-redirect.md)) — both consumed, not
 re-decided, here.
 
 ## Goal & bounded outcome
@@ -76,13 +88,13 @@ and does not interact with this contract.
    **disabled**: every newly created version starts non-public and enabling
    is an explicit maintainer/staff action (D2 rule 1), with the single
    approved-stream-successor exception of D2 rule 3 (the succession motion
-   itself is [15](15-superseded-version-auto-disable.md)'s scope); toggle
+   itself is [16](16-superseded-version-auto-disable.md)'s scope); toggle
    through a service function in `registry/services.py` (per project
    convention: business rules live there, enforced identically from API and
    admin) with a thin `admin.py` adapter, each toggle appending an
    `AuditEvent` (`record_audit`, [`services.py:90–99`](../doc_hosting/registry/services.py)).
    Once D3's marker storage lands (via
-   [06](06-default-version-and-root-redirect.md)/
+   [09](09-default-version-marker-redirects-and-root-redirect.md)/
    [03](03-project-ownership-and-maintainer-model.md)),
    the toggle also enforces D3's pin protection: any action that would make a
    pinned version non-public fails with a clearly-stated prevention ("clear
@@ -106,17 +118,22 @@ and does not interact with this contract.
    SHA-256 (`_verify_upload_object`, `:410–452`) before registering anything —
    the finalize-time byte verification is the integrity boundary **for what
    a session declares**. Optional per-request content re-validation against
-   the stored digests is flagged as an engineering option whose latency cost
-   interacts with [D5](decisions/D5-rapid-serving-latency-target.md); this
-   plan does not pre-choose it.
+   the stored digests is flagged as an un-pre-chosen engineering option (a
+   **design gate, recorded**, whose latency cost interacts with
+   [D5](decisions/D5-rapid-serving-latency-target.md)); this plan does not
+   pre-choose it. **Coordination:** the stored finalize-time digests this
+   plan records are what
+   [29](29-serving-integrity-reconciliation.md)'s reconciliation later
+   checks the served objects against.
    **Known residual until [02](02-atomic-publication-content-switch.md):**
    presigned PUTs write to the *live* key space (`{key_prefix}/{path}`), and
    a *later* pending or failed session for the same (language, version)
    receives presigned URLs for the **same live keys**. It can therefore
    overwrite a current **member** key, and because membership is keyed by
    object key (not by digest), the overwritten key still serves — now the
-   failed build's bytes. This is exactly the documented RK-2 sequence
-   ([`HA_PRODUCTION_ASSESSMENT.md:33–38`](../HA_PRODUCTION_ASSESSMENT.md)),
+   failed build's bytes. This is exactly the documented RK-2 sequence — the
+   earlier local experiment recorded as `HA_PRODUCTION_ASSESSMENT.md:33–38`
+   (deleted working-tree file; state at git `133a78f`, re-anchored per A19),
    it is **not detected or prevented by this plan**, and it is closed by
    02's staging prefixes. This plan's acceptance therefore covers
    previously-non-member leftover keys only; the overwritten-member case
@@ -127,13 +144,13 @@ and does not interact with this contract.
 - Atomic content switching and staging prefixes — [02](02-atomic-publication-content-switch.md).
 - No historical migration, backfill, provenance-matching, or attestation flow
   (contract exclusion clause; see the reset expectation below).
-- Default-version redirects ([06](06-default-version-and-root-redirect.md)),
-  banner behavior ([10](10-non-default-version-banner.md)), or switcher
-  content ([09](09-reader-version-switcher.md)).
-- Superseded-version auto-disable *policy* ([15](15-superseded-version-auto-disable.md))
+- Default-version redirects ([09](09-default-version-marker-redirects-and-root-redirect.md)),
+  banner behavior ([12](12-non-default-version-banner.md)), or switcher
+  content ([11](11-reader-version-switcher.md)).
+- Superseded-version auto-disable *policy* ([16](16-superseded-version-auto-disable.md))
   — this plan provides the `enabled` flag that plan drives.
 - The opaque internal upload namespace for unsafe source names —
-  [08](08-versioning-schema-and-ordering.md) (this plan's membership rule is
+  [04](04-versioning-schema-and-ordering.md) (this plan's membership rule is
   key-based and namespace-agnostic; it gates whatever keys finalize records).
 
 ## Proposed approach
@@ -150,19 +167,25 @@ satisfy every acceptance criterion below.
 
 ## Dependencies & coordination
 
-- Hard dependencies: none. This plan is a root of the set.
-- Rollout note: this plan is a **legitimate joint prerequisite of the
-  `{04, 05}` release group** (the chain `01 → 02 → 08 → 12` completes
-  before the group, via the semantic edges — see the [README](README.md)
-  rollout contract); it is not itself a member of the group.
+- **Prerequisites (hard dependencies):** none — this plan is a root of the
+  set.
+- Ordering note: this plan has no prerequisites. Its publish-exercising tests
+  are **state-aware pre/post-[08](08-minimal-publish-credential-cutover.md)**:
+  before plan 08 the publication path works under the current legacy
+  credential pair, after it under the cutover pair; the recorded run states
+  which applied. No coupled-landing mechanism of any kind exists
+  (the [README](README.md) ordering contract).
 - Coordination (soft): with [02](02-atomic-publication-content-switch.md) (the
   switch must flip the same membership record), with
-  [06](06-default-version-and-root-redirect.md) (its redirect target must
+  [09](09-default-version-marker-redirects-and-root-redirect.md) (its redirect target must
   resolve to an enabled+completed publication per this contract; D3's pin
-  protection also joins this plan's enable/disable toggle once 06's marker
+  protection also joins this plan's enable/disable toggle once 09's marker
   storage lands), with
-  [19](19-path-move-preservation-and-ingress-validation.md) (its regression
-  charter documents the pre/post-01 move-serving difference).
+  [30](30-path-move-preservation-charter-and-multi-domain-ingress-runbook.md) (its regression
+  charter documents the pre/post-01 move-serving difference), with
+  [29](29-serving-integrity-reconciliation.md) (its reconciliation consumes
+  the stored digests this plan records — the per-request re-validation option
+  above stays un-pre-chosen either way).
 
 ## Affected components
 
@@ -203,10 +226,10 @@ new rows only, and no backfill is proposed or permitted.
 Per standing rule 1 (fail-closed rollback — see [README](README.md)): this
 plan installs a **serving guard**, so a bare revert is not the rollback once
 dependent plans
-([15](15-superseded-version-auto-disable.md)/
-[06](06-default-version-and-root-redirect.md)/
-[10](10-non-default-version-banner.md)/
-[09](09-reader-version-switcher.md)) have landed — reverting would restore
+([16](16-superseded-version-auto-disable.md)/
+[09](09-default-version-marker-redirects-and-root-redirect.md)/
+[12](12-non-default-version-banner.md)/
+[11](11-reader-version-switcher.md)) have landed — reverting would restore
 **ungated serving**. The rollback is exactly one of: **(a) retain the
 guard** — revert only non-guard commits; the serving gate, the `enabled`
 flag, and their negative tests stay in place; or **(b) stop the serving
@@ -220,11 +243,12 @@ version still 404s at every intermediate step.
 
 ## Testing plan
 
-**Rollout execution: group prerequisite (completes before the deployment
-window).** The publish-then-serve and fixture-rework tests exercise the
-publication path while it works under the current credential — never inside
-the `{04, 05}` deployment window (the [README](README.md) rollout
-contract). Owner of post-group revalidation: none.
+**Ordering note (state-aware):** the publish-then-serve and fixture-rework
+tests exercise the publication path under whichever credential model is live
+at execution — before [08](08-minimal-publish-credential-cutover.md) the
+legacy pair, after it the cutover pair; the recorded run states which applied.
+No coupled-landing mechanism of any kind exists (the
+[README](README.md) ordering contract).
 
 - Unit: fresh publish then every manifest key serves **after explicit
   enablement** (D2 rule 1: new versions start disabled); key absent from all
@@ -241,7 +265,7 @@ contract). Owner of post-group revalidation: none.
   asserting one event per mutation; the versions API hides disabled versions.
 - Extend `tests/unit/test_root_migration.py` and the layout-change tests for
   the membership-preserving move cases (see
-  [19](19-path-move-preservation-and-ingress-validation.md)'s charter).
+  [30](30-path-move-preservation-charter-and-multi-domain-ingress-runbook.md)'s charter).
 - **Existing-fixture rework (scoped, intent-preserving):** tests that place
   objects under a root **outside** any published manifest and expect them to
   serve fail once this plan lands — verified examples:
@@ -278,12 +302,15 @@ contract). Owner of post-group revalidation: none.
       versions API immediately for new publications.
 - [ ] New publications start disabled (D2 rule 1); an explicit maintainer/
       staff enable makes them servable. (The approved-stream-successor
-      auto-enable is [15](15-superseded-version-auto-disable.md)'s scope, per
+      auto-enable is [16](16-superseded-version-auto-disable.md)'s scope, per
       D2 rule 3.)
-- [ ] Once D3's marker storage exists, an attempt to disable a pinned version
-      fails with the clearly-stated prevention ("clear or reassign the marker
-      first") and no state change (until then the check is inert — no pins
-      can exist).
+- [ ] At this plan's own landing, no pins can exist (D3's marker storage
+      does not exist yet), so the toggle has no pin-protection check to
+      assert — the **pin-protection wiring of this toggle is
+      [09](09-default-version-marker-redirects-and-root-redirect.md)'s own
+      acceptance** (it lands with marker storage and asserts the negative
+      against this plan's toggle there; a forward pointer, never an
+      assertion of this plan's landing).
 - [ ] Fixture rework is intent-preserving: every reworked test still asserts
       its original observable behavior, with changes recorded.
 - [ ] `uv run pytest` is green; no plan in this set's contract text changed

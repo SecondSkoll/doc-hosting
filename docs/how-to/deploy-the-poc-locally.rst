@@ -124,8 +124,9 @@ useful for health and management checks, but changing the publisher's
 
 .. code-block:: bash
 
-   uv run microk8s kubectl port-forward --address 127.0.0.1 \
-     -n doc-hosting pod/doc-hosting-api-0 8080:8080
+   microk8s kubectl -n doc-hosting port-forward svc/minio 9000:9000
+
+Keep this commands running in another terminal while you publish.
 
 Publish and verify
 ------------------

@@ -4,30 +4,46 @@
 
 DECIDED — not implemented.
 
+**Revision banner (§4.3):** Revision proposed per the updated-requirements
+precedence — pending owner approval. The amendments below re-decide the
+clauses that conflicted with `updated-requirements.md` (CORE-CONF-2's
+admin-approval requirement); owner ratification gates **execution** of the
+dependent plans (06, 08), never their drafting or sequencing.
+**Register:** A1 (the approval-vs-claim conflict this amendment resolves).
+
 ## Context & evidence
 
-The assessment (SC-1) found that "the first holder of the global token can
-claim an unclaimed root with their chosen secret; there is no team/repository
-approval rule" ([`server.py:210–245`](../../doc_hosting/server.py), gated by
-the deployment bearer token, then
+The old assessment (SC-1) found that "the first holder of the global token
+can claim an unclaimed root with their chosen secret; there is no
+team/repository approval rule" ([`server.py:210–245`](../../doc_hosting/server.py),
+gated by the deployment bearer token, then
 [`services.py:202–241`](../../doc_hosting/registry/services.py) `_claim_root`,
-which enforces only shadow/nesting rules — no allowlist of claimable roots).
-The assessment's *Limitations and Open Questions* records: "Product decisions
-are still needed for 'approved paths'." RC-1 asks to define "who may claim a
-root."
+which enforces only shadow/nesting rules — no allowlist of claimable
+roots). The old assessment's *Limitations and Open Questions* records:
+"Product decisions are still needed for 'approved paths'." RC-1 asks to
+define "who may claim a root."
 
-This record owns that product decision. The mechanism, storage, and enforcement
-point for the chosen rule are plan
-[`04`](../04-claim-authorization-and-approved-paths.md)'s engineering scope; this
-record decides **what counts as approved**.
+This record owns that product decision. The mechanism, storage, and
+enforcement point are plans
+[06](../06-project-registration-and-approval-flow.md) (machinery) and
+[08](../08-minimal-publish-credential-cutover.md) (enforcement)'s engineering
+scope; this record decides **what counts as approved**.
 
-This record also owns one adjacent namespace-policy sub-decision, recorded via
-[`26`](../26-legacy-registry-importer-removal.md)'s coordination: the `_registry`
-reserved segment (`paths.py:17`; its original purpose was the legacy registry
-JSON prefix, `paths.py:8`) outlives the legacy importer that plan removes —
-**whether `_registry` is then dropped from `RESERVED_SEGMENTS` or retained as
-harmless defense-in-depth is decided here.** Plan 26 changes nothing about the
-reservation and preserves current safety until this record resolves it.
+**The requirements conflict this amendment resolves (recorded):**
+CORE-CONF-2 (verbatim, `updated-requirements.md:33`): "An admin must approve
+a new project and the path on which it is served" — the originally-decided
+immediate-claim model (privilege-gated, no per-claim approval) contradicted
+it; per the updated-requirements precedence, the requirement wins and the
+record is amended requirement-conforming.
+
+This record also owns one adjacent namespace-policy sub-decision, recorded
+via [39](../39-legacy-registry-importer-stack-removal.md)'s coordination: the
+`_registry` reserved segment (`paths.py:17`; its original purpose was the
+legacy registry JSON prefix, `paths.py:8`) outlives the legacy importer that
+plan removes — **whether `_registry` is then dropped from `RESERVED_SEGMENTS`
+or retained as harmless defense-in-depth is decided here.** Plan 39 changes
+nothing about the reservation and preserves current safety until this record
+resolves it.
 
 ## Owner
 
@@ -36,98 +52,119 @@ Michael P
 ## Options
 
 Historical assessment-derived options — the selection is recorded by the
-markers below and the Resolution. The assessment prescribes no mechanism, so the
-decision owner selects among:
+markers below and the Resolution. The assessment prescribes no mechanism, so
+the decision owner selects among:
 
-1. **Keep the current open-claim model** — any holder of the deployment bearer
-   token may claim any unclaimed root. (This is current, verified behavior; the
-   assessment documents it as the gap.) **Superseded by the resolution.**
+1. **Keep the current open-claim model** — any holder of the deployment
+   bearer token may claim any unclaimed root. (This is current, verified
+   behavior; the assessment documents it as the gap.) **Superseded by the
+   resolution.**
 2. **Operator-maintained approval list of claimable roots** — a root may be
    claimed only if an operator has pre-approved it (RC-1's "who may claim a
-   root"); representation and maintenance surface are plan 04's to design.
+   root"); representation and maintenance surface are the plans' to design.
    **Superseded by the resolution.**
-3. **Claims gated on the ownership/maintainer model** — claimability follows the
-   identity policy resolved by [D6](D6-project-ownership-and-contributor-identity-policy.md)
-   (e.g., only designated maintainers may claim). **Chosen.**
+3. **Claims gated on the ownership/maintainer model** — claimability follows
+   the identity policy resolved by [D6](D6-project-ownership-and-contributor-identity-policy.md).
+   **Superseded by the amended resolution** (originally Chosen as the
+   immediate-claim concretisation; the updated-requirements precedence
+   replaces it with the request/approval flow below).
 
 ## Required output
 
 A written statement of: (a) which of the options above (or which stated
-alternative) applies; (b) the rule a claim must satisfy before `_claim_root`
-accepts it; (c) how the rule is administered and audited (who may approve, and
-that every claim decision is auditable per project conventions); (d) the
-`_registry` reserved-segment disposition — dropped from `RESERVED_SEGMENTS`
-or retained as defense-in-depth once plan 26's legacy-importer removal has
-landed (until then, and until this clause is answered, the reservation stays
-exactly as-is).
+alternative) applies; (b) the rule a project registration must satisfy
+before it creates a project; (c) how the rule is administered and audited
+(who may approve, and that every decision is auditable per project
+conventions); (d) the `_registry` reserved-segment disposition — dropped
+from `RESERVED_SEGMENTS` or retained as defense-in-depth once plan 39's
+legacy-importer removal has landed (until then, and until this clause is
+answered, the reservation stays exactly as-is).
 
 ## Blocks
 
-Original decision dependencies; plan alignment was applied in the
-plans-alignment update (see each plan's *Decision gates*).
+Original decision dependencies; the updated-requirements replan re-pointed
+them per the amendment (see each plan's *Decision gates*).
 
-- [`04`](../04-claim-authorization-and-approved-paths.md) — claim-time
-  authorization (original decision dependency; alignment applied).
+- [06](../06-project-registration-and-approval-flow.md) — the registration
+  request/approval machinery (original decision dependency; re-anchored).
+- [08](../08-minimal-publish-credential-cutover.md) — the publish-path
+  enforcement of the approval guarantee (added by the amendment; the old
+  plan-04 dependency was decomposed into 06/08).
 
 ## Resolution
 
 Approved product decisions; the approved behavior is future policy, not a
 description of current implementation.
 
-**(a) Chosen option.** Explicit control-plane claim — record option 3
-("claims gated on the ownership/maintainer model"), concretised. Options 1
-(open claim) and 2 (operator allowlist) are **superseded by the
-resolution**.
+**(a) Chosen option.** Explicit control-plane **registration with admin
+approval** (the amended resolution of the originally-chosen option 3):
+CORE-CONF-2's mandatory outcome — an admin must approve the project and the
+path — replaces the immediate-claim model. Options 1 (open claim), 2
+(operator allowlist), and 3-as-originally-resolved are **superseded by the
+amended resolution**.
 
-**(b) Claim rule.** A root is claimed **only through the dashboard**, by an
-authenticated account holding a **staff-authorised creator privilege**.
-Claims take **effect immediately** — the privilege is the gate; there is no
-per-claim approval. The **creator automatically becomes the project's first
-maintainer**. **CI never creates roots**: a publish to an unclaimed root
-fails. Claiming confers no rights beyond creator-maintainership of the
-claimed project.
+**(b) Registration rule (amended per M1).** Project registration is a
+**dashboard request/approval flow**: an **authenticated maintainer submits
+a registration request** (root path, optional domain, repository intent);
+**an admin (staff) approves the project and the path**; approval creates
+the project **and the requester's first-maintainer membership** in **one
+audited transaction** (the membership model is
+[D6](D6-project-ownership-and-contributor-identity-policy.md)'s, landed via
+plan [03](../03-project-ownership-and-maintainer-model.md)). **Rejection is
+recorded with its reason.** The structural shadow/nesting/foreign-ancestor
+constraints **evaluate at approval** (a request that would conflict is
+rejected with its reason). **Nested requests remain a staff-only action**
+(user-confirmed: "Staff approve nested claims" — a request for a root
+beneath another project's root is submitted and approved only by staff; no
+membership prerequisite, no new role, no admin bypass). **The
+creator-privilege concept is superseded by the approval flow** (recorded:
+the originally-decided staff-authorised creator privilege and its
+immediate-effect claim model no longer exist in this record's policy).
 
-**Nested claims (user-confirmed: "Staff approve nested claims").** **Only
-deployment staff may claim roots beneath another project's root**; authorised
-creators may still claim **independent** roots immediately. This is a
-**staff-only claim action** — an explicit, audited dashboard action by a
-staff account — **not** a request/approval queue. **The base claim rule of
-clause (b) still applies: a nested claim requires *both* staff status *and*
-the staff-authorised creator privilege** (staff status never substitutes
-for the privilege; no admin bypass is approved). The structural
-shadow/nesting/foreign-ancestor constraints are **retained**; the legacy
-**possession-based ancestor authorization** (the ancestor's secret accepts
-the nested claim) is **superseded** by this rule.
+**Enforcement boundary (stated exactly, per the amendment):** the approval
+flow's machinery lands first as a **preparatory capability that changes no
+pre-existing publish behavior**
+([06](../06-project-registration-and-approval-flow.md)): publishing is
+untouched for every pre-existing root, and **the legacy claim route
+(claim-by-first-publish under the legacy credential pair) remains the
+current verified behavior**. Per the adversarial review's finding 1, the
+approval-created rows are born **unadoptable** (06's guard: the legacy
+authentication paths reject them with a distinct 403), closing the would-be
+takeover window between 06 and 08 — an approval-created root is publishable
+only after the cutover, under the new pair.
+**Denial of unapproved publish roots takes effect only at
+[08](../08-minimal-publish-credential-cutover.md)'s cutover:** there,
+claim-by-first-publish is removed, **CI never creates roots**, and a
+publish to an unclaimed/unapproved root **fails** (pending, rejected, or
+never-requested — each at route and service level, audited). **This record
+names the transitional state and never presents the approval guarantee as
+live before plan 08.**
 
-**(c) Administration and audit.** Staff grant and revoke the creator
-privilege via an audited control; claims and privilege changes are audited
-with actor attribution.
+**(c) Administration and audit.** Approval and rejection are **audited with
+actor attribution**; the registration-request surface's administration (the
+staff approval action) is likewise audited per project conventions. Staff
+retain global admin/recovery override.
 
 **(d) `_registry` reserved segment: retained** in `RESERVED_SEGMENTS` as
-harmless defense-in-depth after plan
-[`26`](../26-legacy-registry-importer-removal.md) lands (plan 26 changes
-nothing about it). **Approved.**
+harmless defense-in-depth after [39](../39-legacy-registry-importer-stack-removal.md)
+lands (plan 39 changes nothing about it). **Approved.**
 
-**Design-adjustment flag (not settled):** plan
-[`04`](../04-claim-authorization-and-approved-paths.md)'s approach (a
-predicate inside the publish-path `_claim_root`) predates the
-dashboard-claim model and must be re-anchored: claims now originate as
-authenticated dashboard actions. Whether claim enforcement remains at
-`_claim_root` or becomes a separate control-plane operation — and how the
-existing bearer-first publish gate relates to the new claim surface — is
-plan 04's adjusted design to propose, not a settled point. The existing
-shadow/nesting structural rules are unchanged by this record; the
-foreign-ancestor **authorization** rule is superseded by the nested-claims
-exception above.
+**Design-adjustment flag (re-anchored by the replan):** the originally
+recorded flag — **old plan 04**'s publish-path predicate predating the
+dashboard-claim model — is **resolved**: the updated-requirements replan
+decomposed the re-anchoring into
+[06](../06-project-registration-and-approval-flow.md) (the inert
+request/approval machinery) and
+[08](../08-minimal-publish-credential-cutover.md) (the publish-path
+enforcement). The existing shadow/nesting structural rules are unchanged;
+the legacy possession-based foreign-ancestor **authorization** is superseded
+by the staff-only nested-request rule above (its removal lands with 08).
 
 ### Followups (out of scope for this record's update)
 
-- Plan [`04`](../04-claim-authorization-and-approved-paths.md) design
-  adjustment (the flag above) — **completed in the plans-alignment update**
-  (plan 04 re-anchored to the dashboard-claim model, including the
-  nested-claims exception). This record does not declare plan 04 or any
-  other plan unblocked.
-- Stale `OPEN`/`blocked-until-resolved` references in
-  [`README.md`](../README.md) and
-  [`000-traceability-index.md`](../000-traceability-index.md) — **corrected in
-  the plans-alignment update.**
+- Plans [06](../06-project-registration-and-approval-flow.md)/[08](../08-minimal-publish-credential-cutover.md)
+  alignment — **performed by the updated-requirements replan** (each plan's
+  *Decision gates* consume this record as amended). This record does not
+  declare either plan unblocked.
+- Owner ratification of this amendment (the §4.3 banner) gates execution of
+  the dependent plans — never their drafting or sequencing.

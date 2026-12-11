@@ -1,14 +1,24 @@
-# Plan 27 — Read the Docs deconfiguration (GD-2)
+# Plan 40 — Read the Docs deconfiguration
 
 ## Status
 
 Proposed — not implemented.
 
+**Plan type:** Engineering (deconfiguration). **Lineage:** formerly plan 27
+(renumbered and amended in the updated-requirements replan; the
+sweep-exclusion entries are re-anchored per A19 — the excluded files are
+deleted from the working tree, so the exclusions name only live paths plus
+explicitly git-anchored notes).
+
 ## Traceability
 
-GD-2 (RTD deconfiguration); PB-2 covers this repository's RTD configuration
-(the downstream-owners guide is
-[18](18-transition-guide-rtd-migration.md)'s scope).
+**Requirements (updated):** supports CORE-ACC-1 (this repository's side of
+the transition story — the downstream-owners guide is
+[22](22-transition-guide-rtd-migration.md)'s).
+
+**Legacy IDs:** GD-2 (RTD deconfiguration) — historical cross-reference
+only (the old assessment basis is a deleted working-tree file; state at git
+`133a78f`); the old PB-2 coverage of this repository's RTD configuration.
 
 ## Background & evidence
 
@@ -16,8 +26,8 @@ User clarification (binding, exact):
 
 > "This project is not currently deployed. Disregard all legacy systems, and delete them where you can."
 
-RTD remains configured for this repository (the assessment's PB-2 evidence):
-the tracked [`.readthedocs.yaml`](../.readthedocs.yaml) (v2: Sphinx
+RTD remains configured for this repository (the old assessment's PB-2
+evidence): the tracked [`.readthedocs.yaml`](../.readthedocs.yaml) (v2: Sphinx
 `dirhtml` build of `docs/conf.py`, warnings as errors), the automation
 mention at [`DESIGN.md:165`](../DESIGN.md) ("**Read the Docs**
 (`.readthedocs.yaml`) builds the Sphinx documentation…"), and three
@@ -73,19 +83,28 @@ repository's configuration only; downstream projects' RTD usage is untouched.
    configuration using case-variant patterns — `readthedocs`,
    `READTHEDOCS`, `READTHEDOCS_CANONICAL_URL`, and "Read the Docs" in a
    configuration context — confirming no tracked configuration reference
-   remains. The sweep **explicitly excludes**:
-   - downstream transition-guide material ([18](18-transition-guide-rtd-migration.md)'s
+   remains. The sweep **explicitly excludes** (naming only live paths plus
+   explicitly git-anchored notes — A19):
+   - downstream transition-guide material ([22](22-transition-guide-rtd-migration.md)'s
      scope — its RTD vocabulary is the point);
-   - requirement citations in `project-reqs.md`,
-     `REQUIREMENTS_ASSESSMENT.md`, and the `plans/` traceability index
-     (they describe the requirement/history, not configuration);
+   - requirement/history citations in retained planning and assessment
+     artifacts (they describe the requirement/history, not configuration);
+     the files carrying the old requirement basis are **deleted from the
+     working tree** (committed deletion — the sweep never counts them, and
+     any historical need is met via the git-anchored state at `133a78f`,
+     never a live link);
    - **upstream `*.readthedocs-hosted.com` / `.io` links, which do exist in
-     tracked files** — `rockcraft.yaml:1,5` (upstream rockcraft
-     documentation links) and `charm-development-best-practices.md:63,408`
-     (an analysis report referencing a hosted docs site). These are
-     unrelated upstream documentation links, **not** this repository's RTD
-     configuration: they are never touched by this plan.
-   - the untracked `sessions.txt`/`web/` (out of scope entirely).
+     a tracked file** — [`rockcraft.yaml:1,5`](../rockcraft.yaml) (upstream
+     rockcraft documentation links). These are unrelated upstream
+     documentation links, **not** this repository's RTD configuration: they
+     are never touched by this plan. (The former
+     `charm-development-best-practices.md:63,408` links — an analysis
+     report referencing a hosted docs site — are **deleted from the working
+     tree** with that report: the sweep excludes them by naming their
+     git-anchored state at `133a78f`, never a live path.)
+   - `sessions.txt` (tracked at HEAD; externally deleted in the working
+     tree — the deletion preserved) and the untracked `web/` (out of
+     scope entirely).
 4. If verification fails: change nothing; record the retention rationale
    (what was checked, what was inconclusive) as this plan's resolution note.
 
@@ -93,7 +112,7 @@ repository's configuration only; downstream projects' RTD usage is untouched.
 
 - Any change to other projects' Read the Docs usage or accounts (external
   project administration is never touched).
-- The downstream migration guide — [18](18-transition-guide-rtd-migration.md)
+- The downstream migration guide — [22](22-transition-guide-rtd-migration.md)
   (it must remain valid regardless of this plan's outcome).
 - Touching upstream hosted-docs links (see the sweep exclusions).
 - Any application-code change.
@@ -107,11 +126,15 @@ the sweep is scoped exactly as defined.
 
 ## Dependencies & coordination
 
-- Hard dependencies: none.
-- Coordination (soft): [18](18-transition-guide-rtd-migration.md) (this
+- **Prerequisites (hard dependencies):** none.
+- Ordering note: this plan has no prerequisites (placed by theme where soft
+  coordinations are satisfiable; it is externally gated — the verification
+  prerequisite, never a plan-to-plan edge). No coupled-landing mechanism of any kind exists (the [README](README.md) ordering
+  contract).
+- Coordination (soft): [22](22-transition-guide-rtd-migration.md) (this
   repo's config vs. downstream guidance — the guide is written for
   downstream owners and stays RTD-vocabulary-complete);
-  [11](11-pdf-publishing-and-serving.md)/[22](22-github-actions-publish-validation.md)
+  [13](13-pdf-publishing-serving-and-reader-affordance.md)/[34](34-github-actions-publish-validation.md)
   (the repository's own publishing path is the surviving one, and their
   evidence may *support* the deconfiguration case — **but it cannot
   substitute for the prerequisite**: both run against disposable
@@ -131,6 +154,8 @@ N/A — configuration and documentation files only; no schema, no stored data,
 no deletion of any live data (removing `.readthedocs.yaml` removes a build
 configuration, and only after the verification gate passes).
 
+> **Development data reset expectation:** the service is not deployed. Landing this change may require resetting or discarding local development databases and MinIO buckets. That reset is an explicit, manual developer action documented here — never an automatic deletion — and there is no production data to preserve. No historical migration or backfill is part of this plan.
+
 ## Security considerations
 
 - No secrets are involved in any item (the RTD configuration contains no
@@ -147,12 +172,18 @@ and the `conf.py` branches. No data implications.
 
 ## Testing plan
 
+**Ordering note:** this plan is externally gated (the verification
+prerequisite) and never publishes; its checks run at any permissible point
+in the sequence, with the recorded state. No coupled-landing mechanism of any kind exists (the [README](README.md) ordering contract).
+
 - The prerequisite-evidence note (what external state was verified, when).
 - Documentation build still green locally and in CI after removal (the
   repository's existing docs checks — build with warnings as errors, links —
   prove the `conf.py` edits broke nothing).
 - The scoped sweep's grep output (before/after) with the exclusion list
-  applied and the upstream-links files shown untouched.
+  applied — **naming only live paths plus the git-anchored (`133a78f`)
+  notes for the deleted files** — and the upstream-links file
+  ([`rockcraft.yaml`](../rockcraft.yaml)) shown untouched.
 - `uv run pytest` green (nothing application-side changed).
 
 ## Acceptance criteria
@@ -166,14 +197,15 @@ and the `conf.py` branches. No data implications.
 - [ ] Or, on verification failure: nothing changed and the retention
       rationale is recorded.
 - [ ] The upstream `*.readthedocs-hosted.com` links
-      (`rockcraft.yaml:1,5`; `charm-development-best-practices.md:63,408`)
-      are byte-identical before and after.
-- [ ] The downstream guide ([18](18-transition-guide-rtd-migration.md)) and
+      ([`rockcraft.yaml:1,5`](../rockcraft.yaml)) are byte-identical before
+      and after; the deleted working-tree files are excluded from the sweep
+      only via their git-anchored (`133a78f`) notes — never a live link.
+- [ ] The downstream guide ([22](22-transition-guide-rtd-migration.md)) and
       the requirement citations are untouched.
 - [ ] Documentation checks and `uv run pytest` are green.
 
 ## Validation evidence to attach on execution
 
 The verification-evidence note; before/after grep output (with exclusions
-visible); docs-check run; the `conf.py` assessment record; on the retention
-path, the rationale note.
+visible — live paths plus `133a78f`-anchored notes); docs-check run; the
+`conf.py` assessment record; on the retention path, the rationale note.

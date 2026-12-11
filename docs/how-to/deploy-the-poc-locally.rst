@@ -43,34 +43,28 @@ The generated ``.juju-deploy.env`` contains credentials and endpoints,
 including ``PROJECT_SECRET``, ``ADMIN_URL``, and ``INGRESS_URL`` (the URL
 Traefik publishes for the API). Restrict access to it.
 
-Sign in to the admin console
-----------------------------
+If deployment timed out waiting for Traefik's URL, recover the file from the
+already deployed model **on the deployment host**, without re-running deploy
+or changing its publish token. If ``docs`` has never been published, run::
 
-The superuser is created automatically when the application starts, from the
-charm's ``admin-username`` and ``admin-password`` options. Their defaults are
-``admin``/``admin``, so the generated ``ADMIN_URL`` is usable immediately
-after deployment. No action, SSH session, or management command is required.
+   uv run scripts/recover_deploy_env.py --allow-missing-ingress --new-project-secret
 
-The deployment helper uses the defaults. If you deploy the charm directly
-instead, pass different initial credentials to the initial ``juju deploy`` so
-they are present before the application starts:
+If ``docs`` was previously published, its shared secret is not recoverable
+from Juju: restore the original from a secure backup instead::
 
-.. code-block:: bash
+   uv run scripts/recover_deploy_env.py --allow-missing-ingress \
+     --project-secret-file /path/to/saved-project-secret
 
-   uv run juju deploy -m doc-hosting \
-     ./charm/doc-hosting-api_amd64.charm doc-hosting-api \
-     --resource app-image=localhost:32000/doc-hosting-api:0.1 \
-     --config admin-username=ops \
-     --config admin-password=initial-password
+The secret file should contain just the original secret. The recovery script
+does not verify or create the S3 bucket, and an empty ``INGRESS_URL`` means
+Traefik has not yet published one. After fixing ingress, refresh the file with
+``uv run scripts/recover_deploy_env.py --overwrite``. The script refuses to
+overwrite an existing file without that flag and writes it with mode 0600.
+Keep the file and the recovered credentials private. Verify storage
+reachability and bucket existence before publishing.
 
-The password is a plain charm configuration value visible to authorized Juju
-operators. Do not use a long-lived password as the initial value.
-
-Creation happens once: later changes to these options never reset an existing
-account, so do not use ``juju config`` to rotate its password. A password
-changed in the admin interface survives restarts and redeploys. Change the
-default password after the first login via
-**/manage/ → Users → admin → change password**.
+Allow access to the admin URL
+-----------------------------
 
 Before exposing the admin through an ingress, configure the public host and
 HTTPS origin:
@@ -81,7 +75,8 @@ HTTPS origin:
      allowed-hosts=docs.example.com \
      csrf-trusted-origins=https://docs.example.com
 
-Terminate TLS at the ingress. Open the generated ``ADMIN_URL`` and sign in.
+For the POC deployed locally, use the IP address of the unit. You can then
+open the generated ``ADMIN_URL`` and sign in.
 
 Reach and verify the services
 -----------------------------
@@ -104,8 +99,9 @@ useful for health and management checks, but changing the publisher's
 
 .. code-block:: bash
 
-   uv run microk8s kubectl port-forward --address 127.0.0.1 \
-     -n doc-hosting pod/doc-hosting-api-0 8080:8080
+   microk8s kubectl -n doc-hosting port-forward svc/minio 9000:9000
+
+Keep this command running in another terminal while you publish.
 
 Publish and verify
 ------------------

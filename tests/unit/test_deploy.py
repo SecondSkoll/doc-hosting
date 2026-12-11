@@ -266,6 +266,13 @@ def test_teardown_recovers_unregistered_controller_only_when_explicit(monkeypatc
     assert deleted == [True]
 
 
+def test_config_value_accepts_flat_and_settings_wrapped_juju_json():
+    option = {"source": "user", "type": "string", "value": "configured-token"}
+    assert deploy.config_value({"publish-token": option}, "publish-token") == "configured-token"
+    assert deploy.config_value({"settings": {"publish-token": option}}, "publish-token") == "configured-token"
+    assert deploy.config_value({"settings": {}}, "publish-token") == ""
+
+
 def test_project_secret_is_reused_from_env_file(monkeypatch, tmp_path):
     env_file = tmp_path / ".juju-deploy.env"
     monkeypatch.setattr(deploy, "ENV_FILE", env_file)

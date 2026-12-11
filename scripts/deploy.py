@@ -661,6 +661,8 @@ def generate_credentials() -> tuple[str, str]:
 def config_value(config: dict[str, Any], name: str) -> str:
     """Extract an option value from `juju config <app> --format=json` output."""
     option = config.get(name)
+    if option is None and isinstance(config.get("settings"), dict):
+        option = config["settings"].get(name)
     if isinstance(option, dict):
         value = option.get("value")
         return str(value) if value is not None else ""
